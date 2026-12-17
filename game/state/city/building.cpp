@@ -250,8 +250,8 @@ void Building::updateCargo(GameState &state)
 		}
 	}
 
-	// Step 03.01: If we spawn ferries just spawn them at this point
-	if (!config().getBool("OpenApoc.NewFeature.CallExistingFerry"))
+	const bool callExisting = config().getBool("OpenApoc.NewFeature.CallExistingFerry");
+	if (!callExisting && !cargo.empty())
 	{
 		std::list<StateRef<Organisation>> ferryCompanies;
 		for (auto &o : state.organisations)
@@ -265,30 +265,7 @@ void Building::updateCargo(GameState &state)
 		bool spawnedFerry = false;
 		do
 		{
-			// See if cargo or passengers exist
-			bool needCallFerry = false;
 			spawnedFerry = false;
-			if (!cargo.empty())
-			{
-				needCallFerry = true;
-			}
-			else
-				for (auto &a : currentAgents)
-				{
-					if (a->missions.empty() ||
-					    a->missions.front().type != AgentMission::MissionType::AwaitPickup)
-					{
-						continue;
-					}
-					needCallFerry = true;
-					break;
-				}
-			if (!needCallFerry)
-			{
-				break;
-			}
-			// Passengers or cargo do exist, call one ferry
-			// Cargo first
 			for (auto &c : cargo)
 			{
 				// Find org that will ferry for us
@@ -347,44 +324,6 @@ void Building::updateCargo(GameState &state)
 #endif
 				break;
 			}
-			// Board the requesting passenger at the source. OfferService unloads them and
-			// retires a ferry without a home building after delivery.
-			for (auto passenger : currentAgents)
-			{
-				auto taxi = taxiFor(state, *passenger);
-				if (!taxi || taxi->passengers == 0)
-					continue;
-				StateRef<Organisation> ferryCompany;
-				for (auto &o : ferryCompanies)
-				{
-					if (o->isRelatedTo(passenger->owner) == Organisation::Relation::Hostile ||
-					    passenger->owner->isRelatedTo(o) == Organisation::Relation::Hostile)
-					{
-						continue;
-					}
-					ferryCompany = o;
-					break;
-				}
-				// Noone wants to ferry for us
-				if (!ferryCompany)
-				{
-					continue;
-				}
-				auto v = city->placeVehicle(state, taxi, ferryCompany, thisRef);
-				passenger->enterVehicle(state, {&state, v});
-				if (!v->setMission(state, VehicleMission::offerService(state, *v)))
-				{
-					passenger->enterBuilding(state, thisRef);
-					v->die(state, true);
-					break;
-				}
-				spawnedFerry = true;
-#ifdef DEBUG_VERBOSE_CARGO_SYSTEM
-				LogInfo("Spawned passenger ferry {0} owned by {1} at {2}", v->type.id,
-				        ferryCompany.id, thisRef.id);
-#endif
-				break;
-			}
 			// Finally clear empty cargo
 			for (auto it = cargo.begin(); it != cargo.end();)
 			{
@@ -438,6 +377,7 @@ void Building::updateCargo(GameState &state)
 			containsPurchase.insert(c.destination);
 		}
 	}
+	std::vector<std::pair<StateRef<Agent>, StateRef<VehicleType>>> waiting;
 	for (auto &a : currentAgents)
 	{
 		if (a->missions.empty() ||
@@ -450,14 +390,17 @@ void Building::updateCargo(GameState &state)
 		        a->missions.front().targetBuilding.id);
 #endif
 		auto taxi = taxiFor(state, *a);
-		if (taxi)
+		if (taxi && taxi->passengers)
+		{
+			waiting.emplace_back(a, taxi);
 			spaceNeeded[a->missions.front().targetBuilding][a->owner][taxi->isGround() ? 3 : 2]++;
+		}
 	}
 	auto reservePassengers = [&](Vehicle &v, const StateRef<Organisation> &org, Demand &demand)
 	{
 		auto &needed = demand[v.type->isGround() ? 3 : 2];
-		if (!v.type->provideFreightAgent || !needed || !org || v.ambientTraffic || v.isDead() ||
-		    v.crashed || v.falling || v.sliding || !v.hasEngine() ||
+		if (!callExisting || !v.type->provideFreightAgent || !needed || !org || v.ambientTraffic ||
+		    v.isDead() || v.crashed || v.falling || v.sliding || !v.hasEngine() ||
 		    org->isRelatedTo(v.owner) == Organisation::Relation::Hostile ||
 		    v.owner->isRelatedTo(org) == Organisation::Relation::Hostile ||
 		    (v.currentBuilding && !v.currentBuilding->canFerryTo(*this, *v.type)))
@@ -712,6 +655,39 @@ void Building::updateCargo(GameState &state)
 		for (auto &b : satisfiedBuildings)
 		{
 			spaceNeeded.erase(b);
+		}
+	}
+
+	// UFO2P.EXE 0xDCE28 allocates a taxi at pickup. Honour existing reservations first,
+	// then serve remaining passengers even when the last fleet taxi has retired.
+	for (auto &[passenger, taxi] : waiting)
+	{
+		if (passenger->currentBuilding != thisRef)
+			continue;
+		auto dest = spaceNeeded.find(passenger->missions.front().targetBuilding);
+		if (dest == spaceNeeded.end())
+			continue;
+		auto &needed = dest->second[passenger->owner][taxi->isGround() ? 3 : 2];
+		if (!needed)
+			continue;
+		for (auto &[id, company] : state.organisations)
+		{
+			if (!company->providesTransportationServices ||
+			    company->isRelatedTo(passenger->owner) == Organisation::Relation::Hostile ||
+			    passenger->owner->isRelatedTo({&state, id}) == Organisation::Relation::Hostile)
+				continue;
+			auto v = city->placeVehicle(state, taxi, {&state, id}, thisRef);
+			if (!v)
+				continue;
+			passenger->enterVehicle(state, {&state, v});
+			if (v->setMission(state, VehicleMission::offerService(state, *v)))
+				needed--;
+			else
+			{
+				passenger->enterBuilding(state, thisRef);
+				v->die(state, true);
+			}
+			break;
 		}
 	}
 

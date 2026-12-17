@@ -387,7 +387,7 @@ bool test_ambient_traffic_replenishes_without_parked_fleet()
 				{
 					completedRetiredTrips++;
 					TEST_CHECK(v->missions.empty(),
-					           "a civilian vehicle retired before its return trip completed");
+					           "a civilian vehicle retired with pending orders");
 				}
 				else
 				{
@@ -451,6 +451,7 @@ bool test_ambient_traffic_replenishes_without_parked_fleet()
 	}
 	TEST_CHECK(!launched.empty(), "civilian trips were scheduled but none launched");
 	TEST_CHECK(legArrivals > 0, "civilian traffic never arrived at a building in six hours");
+	TEST_CHECK(nonterminalArrivals == 0, "a generated vehicle stayed for a return journey");
 	TEST_CHECK(completedRetiredTrips > 0,
 	           "civilian traffic never completed and retired a trip in six hours");
 	TEST_CHECK(maxTransient <= 35,
@@ -887,9 +888,18 @@ bool test_ambient_traffic_marker_roundtrips()
 	original.vehicles["VEHICLE_TRANSIENT_TEST"] = mksp<Vehicle>();
 	original.vehicles["VEHICLE_TRANSIENT_TEST"]->ambientTraffic = true;
 	original.vehicles["VEHICLE_PERMANENT_TEST"] = mksp<Vehicle>();
+	auto police = mksp<Organisation>();
+	original.organisations["ORG_MEGAPOL"] = police;
+	police->policeStock[{&original, "VEHICLETYPE_POLICE_HOVERCAR"}] = 0;
+	police->pendingPolice[{&original, "VEHICLETYPE_POLICE_HOVERCAR"}] = 2;
 	TEST_REQUIRE(original.saveGame(path.string()), "could not save the civilian marker fixture");
 	GameState restored;
 	TEST_REQUIRE(restored.loadGame(path.string()), "could not reload the civilian marker fixture");
+	auto savedPolice = restored.organisations.at("ORG_MEGAPOL");
+	StateRef<VehicleType> hovercar{&restored, "VEHICLETYPE_POLICE_HOVERCAR"};
+	TEST_CHECK(savedPolice->policeStock.at(hovercar) == 0 &&
+	               savedPolice->pendingPolice.at(hovercar) == 2,
+	           "saving lost pending police requests or depleted stock");
 	TEST_REQUIRE(restored.vehicles.count("VEHICLE_TRANSIENT_TEST") &&
 	                 restored.vehicles.count("VEHICLE_PERMANENT_TEST"),
 	             "saving civilian traffic lost a vehicle record");

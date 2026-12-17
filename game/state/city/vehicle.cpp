@@ -124,6 +124,17 @@ const UString &StateObject<Vehicle>::getId(const GameState &state, const sp<Vehi
 
 class FlyingVehicleMover : public VehicleMover
 {
+	// ISO UFO2P.EXE 0x9C085: 384 progress per step at 3x speed straight or 2x
+	// diagonally. A step can change altitude at the same time. OpenApoc joins
+	// adjacent steps into a single goal, so account for both kinds of step.
+	static float trafficTravelTicks(Vec3<float> delta, float cruise)
+	{
+		const auto span = glm::abs(delta);
+		const float steps = std::max({span.x, span.y, span.z});
+		const float diagonals = std::min(span.x, span.y);
+		return vanillaTicks(128) * (steps + diagonals / 2) / cruise;
+	}
+
   public:
 	FlyingVehicleMover(Vehicle &v) : VehicleMover(v) {}
 	// Vehicle is considered idle whenever it's at goal in its tile, even if it has missions to do
@@ -436,16 +447,21 @@ class FlyingVehicleMover : public VehicleMover
 		}
 		auto ticksToTurn = ticks;
 		auto ticksToMove = ticks;
+		float flightSpeed = glm::length(vehicle.velocity);
+		// A save predating requestedFlightSpeed already has its cruise/turn velocity.
+		if (vehicle.requestedFlightSpeed == 0)
+			vehicle.requestedFlightSpeed = flightSpeed;
 
 		unsigned lastTicksToTurn = 0;
 		unsigned lastTicksToMove = 0;
 
-		// This is amount of ticks (on average) per 1 tile travelled
-		// a units travels 4 speed per second in tiles, where 4 is ticks_per_sec/tick_scale
-		// so this = ticks_per_sec / (speed * ticks_per_sec / tick_scale / city_scale )
-		// which simplifies to 1 / (speed / tick_scale / city_scale)
-		// or to tick_scale * city_scale / speed
-		int ticksPerTile = TICK_SCALE * VELOCITY_SCALE_CITY.x / vehicle.getSpeed();
+		const bool traffic = vehicle.ambientTraffic && vehicle.owner != state.getPlayer() &&
+		                     vehicle.type->type == VehicleType::Type::Flying;
+		const float topSpeed = vehicle.getSpeed();
+		// ISO UFO2P.EXE 0xBC3CB / 0xC5A74: normal civilian and liner cruise requests.
+		const float cruise = traffic ? std::max(1.0f, std::floor(topSpeed * 2 / 3)) : topSpeed;
+		const int ticksPerTile =
+		    traffic ? vanillaTicks(128) / cruise : TICK_SCALE * VELOCITY_SCALE_CITY.x / topSpeed;
 
 		// Flag whether we need to update banking and direction
 		bool updateSprite = false;
@@ -498,17 +514,35 @@ class FlyingVehicleMover : public VehicleMover
 			{
 				updateSprite = true;
 				Vec3<float> vectorToGoal = vehicle.goalPosition - vehicle.position;
+				// UFO2P.EXE 0x9BEFE. Keep speed across tile boundaries, including turns.
+				unsigned slice = ticksToMove;
+				if (vehicle.type->type != VehicleType::Type::UFO &&
+				    std::abs(flightSpeed - vehicle.requestedFlightSpeed) > 0.0001f)
+				{
+					constexpr unsigned period = vanillaTicks(2);
+					unsigned phase = (state.gameTime.getTicks() + ticks - ticksToMove) % period;
+					if (phase == 0)
+					{
+						float step = std::clamp(
+						    vehicle.getAcceleration() - vehicle.type->acceleration, 1.0f, 10.0f);
+						flightSpeed +=
+						    std::clamp(vehicle.requestedFlightSpeed - flightSpeed, -step, step);
+					}
+					slice = std::min(slice, period - phase);
+					vehicle.velocity =
+					    glm::normalize(vectorToGoal * VELOCITY_SCALE_CITY) * flightSpeed;
+				}
 				int distanceToGoal =
 				    glm::length(vectorToGoal * VELOCITY_SCALE_CITY) /
 				    std::max(0.00001f, glm::length(vehicle.velocity / (float)TICK_SCALE));
 				// Cannot reach in one go
-				if (distanceToGoal > ticksToMove)
+				if (distanceToGoal > slice)
 				{
 					auto newPos = vehicle.position;
-					newPos += vehicle.velocity * (float)ticksToMove / VELOCITY_SCALE_CITY /
-					          (float)TICK_SCALE;
+					newPos +=
+					    vehicle.velocity * (float)slice / VELOCITY_SCALE_CITY / (float)TICK_SCALE;
 					vehicle.setPosition(newPos);
-					ticksToMove = 0;
+					ticksToMove -= slice;
 				}
 				else
 				// Can reach in one go
@@ -558,13 +592,39 @@ class FlyingVehicleMover : public VehicleMover
 					updateSprite = true;
 					ticksToMove -= ticksPerTile * turboTilesMoved;
 				}
-				float speed = vehicle.getSpeed();
+				float speed = topSpeed;
 				// New position goal acquired, set velocity and angles
 				if (vehicle.position != vehicle.goalPosition)
 				{
-					Vec3<float> vectorToGoal =
-					    (vehicle.goalPosition - vehicle.position) * VELOCITY_SCALE_CITY;
-					vehicle.velocity = glm::normalize(vectorToGoal) * speed;
+					const auto delta = vehicle.goalPosition - vehicle.position;
+					const auto vectorToGoal = delta * VELOCITY_SCALE_CITY;
+					if (traffic)
+					{
+						using Mission = VehicleMission::MissionType;
+						const bool launch = !vehicle.missions.empty() &&
+						                    vehicle.missions.front().type == Mission::TakeOff;
+						if (launch || (!vehicle.missions.empty() &&
+						               vehicle.missions.front().type == Mission::Land))
+						{
+							// 0xC2732 / 0xC27B1: 24 half-rate counts. Launch spans three
+							// goals from below the pad to the centre of the tile above it.
+							const float distance =
+							    launch ? 2.5f * VELOCITY_SCALE_CITY.z : glm::length(vectorToGoal);
+							speed = distance * TICK_SCALE / vanillaTicks(48);
+							flightSpeed = speed;
+							// Acquiring the pad goal must not cost a whole simulation update.
+							lastTicksToMove = 0;
+						}
+						else
+						{
+							speed = glm::length(vectorToGoal) * TICK_SCALE /
+							        trafficTravelTicks(delta, cruise);
+						}
+					}
+					vehicle.requestedFlightSpeed = speed;
+					vehicle.velocity =
+					    glm::normalize(vectorToGoal) *
+					    (vehicle.type->type == VehicleType::Type::UFO ? speed : flightSpeed);
 					Vec2<float> targetFacingVector = {vectorToGoal.x, vectorToGoal.y};
 					// New facing as well?
 					if (targetFacingVector.x != 0.0f || targetFacingVector.y != 0.0f)
@@ -593,19 +653,20 @@ class FlyingVehicleMover : public VehicleMover
 					vehicle.ticksToTurn = floorf(d / vehicle.angularVelocity);
 
 					// Here we just slow down velocity if we're moving too quickly
-					if (vehicle.position != vehicle.goalPosition)
+					if (!traffic && vehicle.position != vehicle.goalPosition)
 					{
 						Vec3<float> vectorToGoal =
 						    (vehicle.goalPosition - vehicle.position) * VELOCITY_SCALE_CITY;
-						int ticksToMove =
-						    std::max(floorf(glm::length(vectorToGoal) /
-						                    glm::length(vehicle.velocity) * (float)TICK_SCALE) -
-						                 5.0f,
-						             2.0f);
+						int ticksToMove = std::max(
+						    floorf(glm::length(vectorToGoal) / speed * (float)TICK_SCALE) - 5.0f,
+						    2.0f);
 						if (ticksToMove < vehicle.ticksToTurn)
 						{
-							vehicle.velocity *=
+							float factor =
 							    std::abs(vehicle.angularVelocity) * TURNING_SLOW_DOWN_CORRECTION;
+							vehicle.requestedFlightSpeed *= factor;
+							if (vehicle.type->type == VehicleType::Type::UFO)
+								vehicle.velocity *= factor;
 						}
 					}
 				}
@@ -1923,6 +1984,11 @@ StateRef<Building> Vehicle::getServiceDestination(GameState &state)
 	{
 		a->enterBuilding(state, currentBuilding);
 	}
+	// OfferService retires a home-less taxi once its last passenger is safely inside.
+	if (!agentsToRemove.empty() && currentAgents.empty() && cargo.empty() &&
+	    owner != state.getPlayer() && owner->providesTransportationServices &&
+	    (type.id == "VEHICLETYPE_AUTOTAXI" || type.id == "VEHICLETYPE_AIRTAXI"))
+		homeBuilding.clear();
 
 	// Step 03: Arrival events
 	// Transfer
@@ -2041,7 +2107,13 @@ void Vehicle::die(GameState &state, bool silent, StateRef<Vehicle> attacker)
 		    GameEventType::VehicleDestroyed, getFormattedVehicleNameForEventMessage(state),
 		    attacker ? attacker->getFormattedVehicleNameForEventMessage(state) : "", position));
 	}
-	state.vehiclesDeathNote.insert(id);
+	if (state.vehiclesDeathNote.insert(id).second && owner.id == "ORG_MEGAPOL" && !ambientTraffic)
+	{
+		// ISO UFO2P.EXE 0xBA99E queues replacements, up to five per mode.
+		auto request = owner->pendingPolice.find(type);
+		if (request != owner->pendingPolice.end() && request->second < 5)
+			request->second++;
+	}
 }
 
 void Vehicle::crash(GameState &state, StateRef<Vehicle> attacker)
@@ -2868,8 +2940,9 @@ sp<TileObjectVehicle> Vehicle::findClosestEnemy(GameState &state, sp<TileObjectV
 	sp<TileObjectVehicle> closestEnemy;
 	// Of equally close enemies the first in `vehicles` order wins, as when this walked that map.
 	unsigned closestEnemyIndex = 0;
-	// Both are the same for every vehicle examined; decide them once rather than once a vehicle.
 	const bool playerOwned = this->owner == state.getPlayer();
+	const bool parkedPolice =
+	    currentBuilding && owner.id == "ORG_MEGAPOL" && type.id == "VEHICLETYPE_POLICE_HOVERCAR";
 	const City *myCity = this->city ? &*this->city : nullptr;
 	// Hostility depends only on the other vehicle's owner: a city holds hundreds of vehicles, most
 	// parked in buildings, but a few dozen organisations. Decide it once per owner.
@@ -2910,6 +2983,9 @@ sp<TileObjectVehicle> Vehicle::findClosestEnemy(GameState &state, sp<TileObjectV
 				/* Not in the map, ignore */
 				continue;
 			}
+			// ISO UFO2P.EXE 0xBB636: the launch check is on the candidate, not the responder.
+			if (parkedPolice && !otherVehicle->canDefend())
+				continue;
 			// Check firing arc
 			if (type->type != VehicleType::Type::UFO && (arc.x < 8 || arc.y < 8))
 			{
@@ -2930,7 +3006,8 @@ sp<TileObjectVehicle> Vehicle::findClosestEnemy(GameState &state, sp<TileObjectV
 				}
 			}
 			// Finally add closest
-			float distance = vehicleTile->getDistanceTo(otherVehicleTile);
+			float distance = vehicleTile ? vehicleTile->getDistanceTo(otherVehicleTile)
+			                             : otherVehicleTile->getDistanceTo(position);
 			if (distance < closestEnemyRange ||
 			    (distance == closestEnemyRange && closestEnemy && index < closestEnemyIndex))
 			{

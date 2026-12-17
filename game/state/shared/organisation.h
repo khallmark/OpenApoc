@@ -88,6 +88,7 @@ class Organisation : public StateObject<Organisation>
 		MissionPattern pattern;
 		int maxLiners = 16;
 
+		bool usesSpaceLinerSchedule() const;
 		void execute(GameState &state, StateRef<City> city, StateRef<Organisation> owner);
 
 		RecurringMission() = default;
@@ -148,6 +149,8 @@ class Organisation : public StateObject<Organisation>
 	std::map<StateRef<City>, std::list<RaidMission>> raid_missions;
 	std::map<StateRef<City>, std::list<RecurringMission>> recurring_missions;
 	std::map<StateRef<VehicleType>, int> vehiclePark;
+	std::map<StateRef<VehicleType>, int> policeStock;
+	std::map<StateRef<VehicleType>, int> pendingPolice;
 	// UFO2P organisation index (0..27) and organisation_vehicle_park scalar.
 	// FUN_00092060 skips the high-manpower bucket when the attacker is index 3.
 	static constexpr int EXE_ORG_INDEX_MEGAPOL = 3;

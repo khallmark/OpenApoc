@@ -686,34 +686,59 @@ void GameState::validateAgentEquipment()
 	}
 }
 
-// UFO2P.EXE 0x11BBB0 requests three hovercars; 0xAD519 retries pending dispatches hourly.
-// Use the saved city patrol missions as the roster, including takeoff and pursuit sub-missions.
-static void dispatchPoliceHovercars(GameState &state)
+// UFO2P.EXE 0x72A24: only outstanding requests consume stock. Landing isn't a loss.
+static void dispatchPolice(GameState &state)
 {
-	if (state.current_city.id != "CITYMAP_HUMAN")
+	if (state.current_city.id != "CITYMAP_HUMAN" || !state.organisations.count("ORG_MEGAPOL"))
 		return;
-	int vacancies = 3;
-	std::vector<sp<Vehicle>> reserve;
-	for (auto &[id, v] : state.vehicles)
+	StateRef<Organisation> police{&state, "ORG_MEGAPOL"};
+	for (auto &[type, pending] : police->pendingPolice)
 	{
-		if (v->city != state.current_city || v->owner.id != "ORG_MEGAPOL" ||
-		    v->type.id != "VEHICLETYPE_POLICE_HOVERCAR" || v->isDead() || v->crashed ||
-		    v->falling || v->ambientTraffic)
+		if (!pending)
 			continue;
-		if (std::any_of(v->missions.begin(), v->missions.end(), [](const VehicleMission &m)
-		                { return m.type == VehicleMission::MissionType::Patrol && !m.patrolHome; }))
-			vacancies--;
-		else if (v->missions.empty() && v->currentBuilding && v->homeBuilding &&
-		         v->currentBuilding->owner == v->owner &&
-		         v->city->hasVehicleAccess(*v->currentBuilding, *v->type))
-			reserve.push_back(v);
-	}
-	for (auto &v : reserve)
-	{
-		if (vacancies <= 0)
-			break;
-		if (v->setMission(state, VehicleMission::patrol(state, *v)))
-			vacancies--;
+		std::vector<StateRef<Building>> stations;
+		for (auto &b : police->buildings)
+			if (b->city == state.current_city && b->city->hasVehicleAccess(*b, *type))
+				stations.push_back(b);
+		int flyers = 0;
+		if (!type->isGround())
+			for (auto &[id, v] : state.vehicles)
+				if (v->owner == police && !v->isDead() && !v->type->isGround())
+					flyers++;
+		auto &stock = police->policeStock[type];
+		while (pending && stock && !stations.empty())
+		{
+			if (flyers > 10)
+			{
+				pending = 0;
+				break;
+			}
+			auto source = pickRandom(state.rng, stations);
+			StateRef<Building> destination;
+			if (type->isGround())
+			{
+				std::shuffle(stations.begin(), stations.end(), state.rng);
+				for (auto &b : stations)
+					if (b != source && source->canFerryTo(*b, *type))
+					{
+						destination = b;
+						break;
+					}
+				if (!destination)
+					break;
+			}
+			auto car = source->city->placeVehicle(state, type, police, source);
+			if (!car)
+				break;
+			car->homeBuilding = source;
+			stock--;
+			pending--;
+			if (destination)
+				car->setMission(state, VehicleMission::gotoBuilding(state, *car, destination));
+			else
+				// Hovercars start parked. The staggered police response check launches them.
+				flyers++;
+		}
 	}
 }
 
@@ -721,10 +746,27 @@ void GameState::fillOrgStartingProperty()
 {
 	for (auto &o : this->organisations)
 	{
+		if (o.first == "ORG_MEGAPOL")
+		{
+			// ISO UFO2P.EXE 0xF44C0 / 0x11BBB0: five in stock, three requests per mode.
+			for (auto id : {"VEHICLETYPE_POLICE_HOVERCAR", "VEHICLETYPE_POLICE_CAR"})
+			{
+				StateRef<VehicleType> type{this, id};
+				if (type)
+					o.second->policeStock[type] = 5;
+			}
+		}
 		o.second->updateVehicleAgentPark(*this);
+		for (auto &[type, stock] : o.second->policeStock)
+			o.second->pendingPolice[type] = 3;
 		o.second->updateHirableAgents(*this);
 		for (auto &m : o.second->recurring_missions[{this, "CITYMAP_HUMAN"}])
 		{
+			if (o.first == "ORG_TRANSTELLAR" && m.usesSpaceLinerSchedule())
+			{
+				m.time = gameTime.getTicks() + vanillaTicks(randBoundsInclusive(rng, 0, 10000));
+				continue;
+			}
 			m.time +=
 			    gameTime.getTicks() +
 			    randBoundsInclusive(rng, (uint64_t)0,
@@ -732,7 +774,7 @@ void GameState::fillOrgStartingProperty()
 			    m.pattern.minIntervalRepeat / 2;
 		}
 	}
-	dispatchPoliceHovercars(*this);
+	dispatchPolice(*this);
 }
 
 void GameState::startGame()
@@ -1590,10 +1632,28 @@ void GameState::update(unsigned int ticks)
 			o.second->updateMissions(*this, rescueCandidates);
 		}
 
+		unsigned slot = 0;
 		for (auto &v : this->vehicles)
 		{
+			// UFO2P.EXE 0xB9E43: parked police also get a turn in the 18-slot AI sweep.
+			const auto offset = vanillaTicks(slot++ % 18);
 			if (v.second->city == current_city)
 			{
+				auto &car = *v.second;
+				if (car.currentBuilding && car.missions.empty() && car.owner.id == "ORG_MEGAPOL" &&
+				    car.type.id == "VEHICLETYPE_POLICE_HOVERCAR" && !car.isDead() && !car.crashed &&
+				    !car.falling && !car.ambientTraffic && car.homeBuilding &&
+				    GameTime::intervalsCrossed(gameTime.getTicks() + offset, ticks,
+				                               vanillaTicks(18)) &&
+				    car.currentBuilding->isAlive() && car.currentBuilding->owner == car.owner &&
+				    current_city->hasVehicleAccess(*car.currentBuilding, *car.type))
+				{
+					auto enemy = car.findClosestEnemy(*this, nullptr);
+					if (enemy && enemy->getDistanceTo(car.position) < car.getFiringRange() &&
+					    car.setMission(*this, VehicleMission::attackVehicle(
+					                              *this, car, {this, enemy->getVehicle()})))
+						car.addMission(*this, VehicleMission::gotoBuilding(*this, car), true);
+				}
 				// A reference, not a copy: this runs for every vehicle every tick, and copying the
 				// list copied each mission's whole planned path just to look at the last one.
 				const auto &vehicleMission = v.second->missions;
@@ -1774,7 +1834,7 @@ void GameState::updateEndOfFiveMinutes()
 
 void GameState::updateEndOfHour()
 {
-	dispatchPoliceHovercars(*this);
+	dispatchPolice(*this);
 	for (auto &a : this->agents)
 	{
 		a.second->updateHourly(*this);

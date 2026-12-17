@@ -214,6 +214,7 @@ class Vehicle : public StateObject<Vehicle>,
 	Vec3<float> goalPosition = {0, 0, 0};
 	std::list<Vec3<float>> goalWaypoints;
 	Vec3<float> velocity = {0, 0, 0};
+	float requestedFlightSpeed = 0.0f;
 	float facing = 0.0f;
 	float goalFacing = 0.0f;
 	float angularVelocity = 0.0f;

@@ -122,10 +122,19 @@ SHA-256 `99f8787d5f1cb532e2620af2130bffb2558a869f9d4540d7fcf1b7487833d00f`.
 
 - **Batch size.** It requests `B/2 + rand(0..B)` vehicles. B is from the 24-word table at
   `0x2FB40` (`4 2 2 2 2 2 4 8 12 8 6 4 10 8 6 4 4 12 12 8 4 4 4 4`), indexed by the word at
-  `0xD4D68`. That index is taken to be the hour, an inference.
+  `0xD4D68`. Both ISO builds use the **current hour**, starting at midnight. The clock
+  advances this word after 60 minutes and wraps at 24 (`UFO2P.EXE` / `UFO2P4.EXE` file
+  `0xAD34B` / `0xAD03B`). The tables at `0x921E4` / `0x925A4` match. At `0x96F5A` the
+  non-4 build reads a dword starting two bytes early and shifts right 16 bits, so the
+  apparent `-2` is not a previous-hour adjustment. At `0x971D0` the 4 build reads the
+  word directly at `table + 2 * hour`. At noon B changes from 4 to 10.
 - **Cap** (`FUN_00034b14`). The batch is cut to the free slots less a reserve of 45 minus X-COM's
   vehicles (25 once X-COM has 20). The resulting threshold of about 35 other vehicles limits
   ambient admissions. It does not cap trips from other sources, such as passenger pickups.
+  The slot scans (`0x971CA` / `0x97434`) check for mode −1, not visibility. The three parked
+  police hovercars and three road patrols therefore leave 29 slots at noon before any other
+  traffic. Count dispatched police even in a building, but not the hundreds of parked vehicles
+  in OpenApoc's commercial inventories that have no counterpart in the original slot list.
 - **Type** (`FUN_0005d1d8(16)` at `0x348ff`, a roll of 0-16):
 
   | roll | share | vehicle |
@@ -149,6 +158,9 @@ SHA-256 `99f8787d5f1cb532e2620af2130bffb2558a869f9d4540d7fcf1b7487833d00f`.
   The selector is at file `0xDCE28` in ISO `UFO2P.EXE` and `0xDCD87` in `UFO2P4.EXE`.
   `traffic_14.stdout.log` shows both directions of the relation check with organisation 9,
   then a direct allocation at the passenger's building without the ambient batch limiter.
+  On arrival, service mode 5 calls the passenger helper (`0xC1D6C` / `0xC18B4`) before
+  releasing the slot: road `0xC1EA2`, `0xC1EDF` / `0xC19F9`, `0xC1A32`; air `0xC2024`,
+  `0xC2061` / `0xC1B67`, `0xC1BA0`.
   **The selector is rank.** In the non-4 ISO pair, `UFO2P.EXE` file `0x10F37E` copies
   `+0x22` to transfer byte `+0x25`. `TACP.EXE` `0x6F8AD` copies that to `+0x2F`, the
   promotion switch input at `0x10ECD0` (last promotion at `0x10EE5D–0x10EE88`). The reverse
@@ -162,7 +174,8 @@ SHA-256 `99f8787d5f1cb532e2620af2130bffb2558a869f9d4540d7fcf1b7487833d00f`.
   file `0xF34F7`; the corresponding load and call in `UFO2P4.EXE` start at `0xF376D`.
   Autotrans has four cargo modules in the extracted loadout. That establishes carrying capacity,
   not a rule for assigning transfers to road vehicles.
-- **Megapol.** ISO `UFO2P.EXE` / `UFO2P4.EXE` file offsets respectively: new game adds three
+- **Megapol.** ISO `UFO2P.EXE` / `UFO2P4.EXE` file offsets respectively: `0xF44C0` / `0xF4794`
+  initializes five of each type in stock (`DS:A0FA0`, `DS:A0FC2`). New game adds three
   pending requests per mode (`0x11BBB0` / `0x11C850`). `FUN_00010380` checks stock and a
   source building, allocates type 10 (`0x72A84` / `0x72894`) or 27 (`0x72B3B` / `0x7294B`)
   for org 3. Removal adds a request if fewer than five are pending (`0xBA99E` / `0xBA55E`).
@@ -174,8 +187,190 @@ SHA-256 `99f8787d5f1cb532e2620af2130bffb2558a869f9d4540d7fcf1b7487833d00f`.
   (`0x18F36A` word 0, `0x18F36C` byte 10). The shared allocator initially sets `+0x107`
   at `0xC0180`; the flyer mover skips that state at `0x9BCF1`. A building launch needs
   additional state (`0xC254E` checks `+0x100`). Allocation alone proves neither immediate
-  flight nor a patrol duration. In the mode-zero waypoint branch `0x9D750–0x9D7A8`, only
-  type 15 retires directly. No fixed police route or matched original journey time established.
+  flight nor a patrol duration. The coordinate stop at `0x9D747` requires order 2, so it
+  cannot establish how the ordinary order-0 building trips finish.
+- **Building arrivals.** The order-0 flyer enters the landing queue (`0x9D2C0` / `0x9D410`).
+  Completion calls `0xC1F38` / `0xC1A84` from `0xC2834` / `0xC23A8`. Non-player type 10
+  stays allocated; type 14 handles cargo then releases. Other civilian flyers release without
+  an automatic return to the owner. Ordinary road cars also release; type 27 reroutes.
+
+### What keeps aircraft in the air?
+
+Pairs below are bound ISO file offsets in `UFO2P.EXE` / `UFO2P4.EXE` order.
+
+**Police can respond from inside buildings.** A building allocation starts with order byte
+`+0xCF = -1` (`0xC0098` / `0xBF9C6`). The routine that attempts launch each movement update
+skips that order (`0x9BCB5` / `0x9BE37`). The police dispatcher sets role 6 (`0x72AA0` /
+`0x728B0`), not a route length. The nearby comparison against ten counts **all** org 3
+flyers in 80 slots and rejects further requests when the count exceeds ten (`0x72BED` /
+`0x72A05`). It does not count waypoints.
+
+The periodic AI check makes an exception for org 3 even with a building in `+0x10A`
+(`0xB9E43` / `0xB9A18`). It staggers checks by vehicle slot modulo 18, then calls the
+decision routine at `0xB9F3A` / `0xB9B10`. Role 6's first byte is 1 (`0x18F2DA` /
+`0x1900DA`), enabling a vehicle search (`0xBB375` / `0xBAF13`). A qualifying candidate
+can change the order to 0 and trigger launch (`0xBB640` / `0xBB1B4`). The mode-zero
+arrival branch stops the vehicle and sets `+0x107` unless it is a liner (`0x9D787` /
+`0x9D8A6`). These are conditional transitions, not evidence of a timed patrol.
+
+**A hostile owner alone does not trigger launch.** Immediately before issuing the
+order, `0xBB634` / `0xBB1A8` passes the candidate (ESI), not the parked responder
+(EDI), to `0xC2BC4` / `0xC2744`. Zero skips launch. The helper counts nonempty
+equipment indices at `+0x11A`, `+0x11C`, `+0x11E`, with a special case for type 33
+outside the 0–32 extracted roster. Three DOSBox slot snapshots showed three −1s
+on sampled civilian cars, bikes, Autotaxis and Rescue Transports, unlike police
+hovercars. OpenApoc uses `canDefend()` when selecting a parked police response.
+This does not change airborne behaviour or reproduce the original scoring order.
+
+**Ten Easy openings in DOSBox.** At quadruple speed, sample all 80 slots at ISO non-4
+`UFO2P.EXE` second rollover (`0xAD317`). Each fresh campaign contributed 298 snapshots
+two game seconds apart, starting at 12:00:04 or :05 and ending at 12:09:58 or :59.
+These are the first ten complete traces, excluding interrupted runs, including a base
+alert. Match those timestamps to OpenApoc Easy seeds 1–10 in completion order. The
+random streams differ. Count non-player vehicles citywide outside buildings with
+nonnegative Z in DOSBox and live map objects in OpenApoc, regardless of motion or camera.
+
+| Opening | Mean air | Mean road | Samples without aircraft |
+| --- | ---: | ---: | ---: |
+| DOSBox | 1.463 | 24.716 | 27.2% |
+| OpenApoc before stock, taxi retirement and one-way trips | 3.387 | 27.691 | 9.9% |
+| OpenApoc with those changes and parked hovercars | 1.998 | 27.030 | 16.8% |
+| OpenApoc with civilian cruise and pad timing | 1.678 | 27.033 | 24.5% |
+| Also reserve parked police slots | 1.639 | 24.784 | 22.7% |
+| Also check response eligibility | 1.539 | 24.816 | 24.0% |
+
+For types 11–14, count each uninterrupted sequence of observations of the same
+slot/type or vehicle ID as one appearance. DOSBox had 278 appearances averaging 24.4
+seconds. OpenApoc went from 281 averaging 32.8 seconds to 303 averaging 25.6 seconds.
+Space Liners went from 51.9 to 35.4 seconds (original 36.6). Including original aircraft
+still assigned to a building at nonnegative Z gives 1.633 total aircraft and 26.9 seconds
+for types 11–14. Appearances can be clipped by the window or miss a quick slot reuse.
+Before the two police corrections OpenApoc averaged 0.116 police hovercars vs zero
+in DOSBox, and 89 Rescue Transport appearances vs 64. Spawn weights did not change.
+
+Autotaxis averaged 5.21 vs 9.50 after flight timing, with 223 vs 444 appearances.
+Replaying `49d2e135` with owner, occupancy and mission logging reproduced all ten
+per-second XY traces. Ambient taxis averaged 5.107 (236 appearances); non-ambient
+taxis carrying passengers added 4.394 (208 appearances). No original slot showed
+passenger service mode 5 in these openings. The extra demand is an OpenApoc
+reconstruction, not evidence for changing the original 3/17 taxi draw.
+
+At `49d2e135` all 19 police hovercar response starts targeted PSYKE-owned ambient traffic:
+eight civilian cars, five bikes, three Autotaxis and three Rescue Transports.
+These were responses, not scheduled patrols.
+Road police averaged 2.504 outside vs 3.000 in DOSBox. Rescue Transports averaged
+25.35 vs 23.56 observed seconds. Their median horizontal displacement per second
+over consecutive two-second samples was 2.06 tiles in both games. This measures
+the chord between samples, not instantaneous speed or an identical route.
+
+With both police corrections the same seeds had no hovercar launches. The
+positive control still launches against an eligible hostile. Rescue Transports
+made 86 appearances averaging 23.93 seconds vs 64 averaging 23.56 seconds in DOSBox.
+The excess is in observed trips, not prolonged flight. Different random draws and
+paths prevent attribution to dispatch weights. Autotaxis averaged 4.799 ambient
+plus 4.375 with passengers. Road police averaged 2.571 outside; unlike the original
+they enter buildings between legs. A matching road total hides these differences.
+
+In a separate ten-seed control, skipping only `requestCivilianTrip` brought the
+Autotaxi mean to 5.288 vs 5.210 in DOSBox. Road traffic fell to 23.773, not by the
+full number of hires: other trips can fill freed slots and the RNG stream changes.
+This control is not a game setting. The branch retains civilian passengers.
+
+### Replaying traffic in the 3D explorers
+
+[Reference trajectories](traffic-reference.csv) contain selected observations,
+not assets or saves. Choose Easy (`citymap2`), group by source, run and ID, and use
+game seconds since noon. DOSBox run 1 records integer tiles every two seconds;
+plot tile centres as `(32x + 16, 32y + 16, 16z + 8)` for orientation only. Hide
+`parked` rows (negative Z); `pad` means assigned to a building at nonnegative Z,
+not necessarily visible. Slot 12 leaves building 51 and reaches building 41;
+slot 14 turns onto a road at Y=44. Slot 5 is a parked negative control.
+
+OpenApoc rows are fractional positions from `49d2e135`, difficulty 1, RNG seed
+equal to run, six ticks per update, sampled every 144 ticks. Subtract the native
+map border and first floor, then scale: `(32(x−20), 32(y−20), 16(z−1))`. Keep the
+fractional part. A negative transformed Z on launch isn't a parked sentinel.
+Seed 1 vehicle 319 rises from below a pad, crosses the skyline and is landing at
+second 42 (absent at 43). Compare ambient 318 and occupied 327. Seed 2 hovercar
+317 responding to bike 439 is a pre-fix example that should no longer trigger
+launch. Do not extrapolate past an excerpt or join across IDs.
+
+The browser explorer (`prototype/city-3d` at `9e2ddcc3`) and native preview
+(`integration/viewers` at `5ea4c25c`) use a separate four-actor encounter.
+On a flat height field with downtown `[50,50]`, RNG returning 0.37 and bike rider,
+600 iterations of `advance(0.1, null, false)` then `drawPatrol(600)` sent 1,800
+calls to `fleet.place`: Valkyrie, Hawk and Scout each frame. Native `CityFlight`
+and `CityGL::patrol` likewise skip the rider in flight. Neither encounter consumes
+the campaign traffic list. These are model submissions before depth testing, not
+visible pixels or a count of vehicles drawn by the ordinary campaign tile view.
+
+With native seed 1 and its matching 32-bit LCG in the browser, the same flat map
+and 600 updates of 0.1 seconds gave 2,400 actor positions matching within 0.001
+voxel. This checks encounter motion independently of campaign simulation.
+
+**Fixed-camera control, not rendered pixels.** Project the above campaign samples
+through `jump('center')` on Easy at 1280×720: centre `(896,1088,54)`, yaw 33°,
+pitch 31°, scale 720/620. Count centres in the viewport before depth testing.
+
+| Source | Aircraft | Road | No aircraft in frame | Road police | All Autotaxis |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| DOSBox tile centres | 0.357 | 7.508 | 70.6% | 0.704 | 1.518 |
+| OpenApoc `49d2e135` | 0.410 | 5.963 | 69.1% | 0.128 | 2.345 |
+| OpenApoc with both police corrections | 0.409 | 5.416 | 66.3% | 0.105 | 2.100 |
+| Control without synthetic passenger requests | 0.361 | 4.988 | 70.5% | 0.157 | 1.367 |
+
+The downtown road deficit persists despite similar citywide totals. Compared
+with DOSBox the corrected branch projects 0.89 fewer bikes, 0.85 fewer civilian
+cars and 0.60 fewer police cars, despite 0.58 more Autotaxis. Inspect route
+coverage and time spent in stations before increasing the global population.
+
+### Event probes and flight timing
+
+**Separate event probes.** Hiring one agent produced a Transtellar Autotaxi (slot 11,
+type 25, owner 9, service 5) at seconds 1–65. The game reported the recruit's arrival.
+The slot was vacant at 67 and held an unrelated Airtaxi at 89. This tests hiring,
+not a base-to-base transfer. All three police hovercars stayed parked throughout the
+2,980 opening samples and in 51 samples over 100 seconds after a 23:05 UFO sighting.
+The closest observed UFO was 16.8 tiles from a parked hovercar in XY. This does not
+establish the launch threshold or response duration for a closer incident.
+
+**Aircraft accelerate.** Types 10–15 have zero hull speed in both vehicle tables (record
+`+0x1A`). The engine supplies speed with a bonus of four below weight 350, matching
+`VehicleType::getSpeed` for these craft. The original also divides engine power by weight
+and clamps acceleration to 1–10 (`0xD98E6` / `0xD9829`; engine records `0x18B534` / `0x18C334`).
+The mover ramps current speed `+0x6E` toward requested speed `+0x102` (`0x9BEFE` /
+`0x9C070`). Its normal step adds two or three times current speed per original tick according
+to direction parity, consuming 384 units per step (`0x9C085–0x9C133` / `0x9C1F3–0x9C29F`).
+The ordinary cruise branch requests two thirds of maximum speed, rounded down
+(`0xBC3CB–0xBC3E0` / `0xBBECE–0xBBEE3`), with a minimum of one. Other AI branches
+can request full speed. In a separate DOSBox trace, maximum/requested speeds at
+`+0x100`/`+0x102` were 12/8 for Airtrans and Construction Vehicle, 13/8 for Rescue
+Transport and 15/10 for Space Liner. A speed-8 flight takes 16 original ticks straight
+or 24 diagonally at cruise. The original can change altitude on the same step.
+
+**Pad travel has its own clock.** The shared takeoff and landing queue initializes
+24 counts (`0xC2732` / `0xC22A6`). The update decrements on alternate ticks at normal
+speed or by three at multiplier six (`0xC27B1–0xC27FB` / `0xC2329–0xC2371`). This
+gives 48 original ticks, about 1.33 game seconds, per transition once admitted. It
+excludes waiting for a free pad. At zero the queue separates landing from launch
+(`0xC2806–0xC2855` / `0xC237C–0xC23C9`).
+
+`FlyingVehicleMover` applies these timings to generated civilian flights and liners.
+It converts joined goals into straight and diagonal steps, keeps the speed ramp and
+does not add a second turn-speed penalty. The pad animation spans the existing path
+instead of using engine speed. OpenApoc still chooses its own paths, turns and pad
+positions. Turbo skips use straight-step cost. Player vehicles, permanent fleets
+and UFOs keep their existing movement rules.
+
+**Liners have separate arrival and departure timers.** The city loop calls the scheduler
+after the ambient check (`0xCFF0C` / `0xCFD50`). Initialization rolls 0–10,000 ticks twice
+(`0xC5838` / `0xC5424`). Each expired timer independently resets to 7,500 + rand(0..5,000)
+ticks (`0xC57C0` / `0xC53A4`), even if allocation fails. At 36 ticks per game second
+(`0xAD30D` / `0xACFFD`) that is about 208–347 seconds per direction. Both original branches
+allocate type 15 directly: inbound without a source building (`0xC5926` / `0xC5513`), outbound
+from the port (`0xC5B62` / `0xC573A`). OpenApoc now generates both flights independently and
+retires empty arrivals. Existing saves keep the next scheduled time; the original 120–360
+second OpenApoc pattern uses the new interval on its next execution.
 
 ## OpenApoc
 
@@ -215,14 +410,16 @@ SHA-256 `99f8787d5f1cb532e2620af2130bffb2558a869f9d4540d7fcf1b7487833d00f`.
   extractor, and `GameState::initState` drops them from older saves. One of them named
   `VEHICLETYPE_AIRRANS`, a type that does not exist. Megapol's road patrols and Transtellar's
   space liners remain.
-- **Air patrols are a reconstruction.** `dispatchPoliceHovercars` fills three city patrol
-  positions at startup and each human-city hour using idle Megapol craft with pad access.
-  Saved patrol orders stand in for the original counters. Losses and completed sorties open
-  positions; building defence orders stay separate. OpenApoc's standard patrol visits ten
-  waypoints, then the normal idle behaviour sends the vehicle home. No speed or cap adjustment.
+- **Police dispatch.** New games track stock separately from allocated vehicles and save
+  pending requests by type. Losses queue replacements; landing does not. Hourly checks retry
+  outstanding requests. Existing saves keep their vehicles without replaying startup.
+  Road cars start on a reachable station route. Hovercars wait for nearby hostiles on a
+  staggered 18-tick cycle. The stations, response ranges and road patrol schedules still
+  approximate the original. A failed source search preserves stock in OpenApoc.
 
-Generated trips are marked `ambientTraffic` in saves and retired silently once their mission
-queue finishes. Vehicles in older saves and permanently purchased fleets retain the default
+Generated trips are marked `ambientTraffic` in saves. New trips have one destination regardless
+of ownership. They retire silently when the queue finishes, including any return leg already
+saved by an older build. Unmarked vehicles and permanently purchased fleets retain the default
 false marker. Traffic does not satisfy organisation fleet purchase quotas. An intact road
 entrance or landing pad is required; a pending generated trip releases its slot if its source
 access is destroyed.
@@ -233,18 +430,13 @@ the ten-interval count as a boolean and dispatched only once per five-minute fra
 
 Deviations:
 
-- **Return journey and retirement.** A generated trip visiting another organisation returns to
-  its source as soon as the exit is free, preserving OpenApoc's existing return leg. A six-hour
-  comparison from the same real UI new-game save showed that one-way retirement reduced mean
-  civilian map population from 28.12 to 18.83 despite starting more trips. The exports establish
-  fresh allocation and building entry, but do not establish original-game retirement on arrival;
-  the bounded generated-trip lifecycle is OpenApoc's choice.
 - **Reachable destinations only.** Road trips go only where the cached road route reaches, and air
   trips only between buildings with landing pads. A road car with no route is removed (event 8).
 - **The cap counts this city's map and pending generated trips**, not 80 slots across both cities.
 - **Passenger trips.** `Building::updateCargo` services `AwaitPickup` separately from ambient
-  traffic. With `CallExistingFerry` off, a temporary taxi starts at the pickup and retires after
-  delivery. The default fleet option calls an existing taxi instead and allows shared rides.
+  traffic. With `CallExistingFerry` on, available existing taxis can reserve seats first.
+  Unserved requests allocate a taxi at the pickup. Hired taxis retire after the last delivery;
+  the daily park update no longer buys permanent replacements for them.
   `Building::taxiFor` uses commander rank (`+0x22 == 6`) and also selects
   air when the road route fails but both pads work (OpenApoc fallback).
 - **Civilian demand is a reconstruction.** The people update shows taxi requests during travel

@@ -464,6 +464,7 @@
     <member>goalWaypoints</member>
     <member>loot</member>
     <member>velocity</member>
+    <member>requestedFlightSpeed</member>
     <member>facing</member>
     <member>goalFacing</member>
     <member>angularVelocity</member>
@@ -1475,6 +1476,8 @@
     <member>raid_missions</member>
     <member>recurring_missions</member>
     <member>vehiclePark</member>
+    <member>policeStock</member>
+    <member>pendingPolice</member>
     <member>exeOrgIndex</member>
     <member>parkBudgetWeight</member>
     <member>hirableAgentTypes</member>

@@ -274,11 +274,11 @@ void InitialGameStateExtractor::extractOrganisations(GameState &state) const
 				// Transtellar
 				case 3:
 					missions.emplace_back(
-					    50 * s, 2 * m, 6 * m, 1, 1,
+					    0, vanillaTicks(7500), vanillaTicks(12500), 1, 1,
 					    std::set<StateRef<VehicleType>>{{&state, "VEHICLETYPE_SPACE_LINER"}},
 					    Organisation::MissionPattern::Target::DepartToSpace);
 					missions.emplace_back(
-					    22 * s, 2 * m, 6 * m, 1, 1,
+					    0, vanillaTicks(7500), vanillaTicks(12500), 1, 1,
 					    std::set<StateRef<VehicleType>>{{&state, "VEHICLETYPE_SPACE_LINER"}},
 					    Organisation::MissionPattern::Target::ArriveFromSpace);
 					break;

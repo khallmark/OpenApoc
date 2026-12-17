@@ -695,11 +695,10 @@ static void requestCivilianTrip(GameState &state, City &city, int limit)
 int City::dispatchAmbientTraffic(GameState &state)
 {
 	// UFO2P FUN_00034860, run by FUN_0006d384 in the human city when its countdown runs out.
-	// Trips per batch: B/2 + rand(0..B), B by the hour from the table at VA 0x2FB40 (indexed by
-	// the word at 0xD4D68, taken here to be the hour): rush hours at 9, 13 and 18-19.
+	// UFO2P4.EXE file 0x971D0 indexes the table directly with the 0–23 clock hour.
 	static const int perHour[24] = {4,  2, 2, 2, 2, 2,  4,  8, 12, 8, 6, 4,
 	                                10, 8, 6, 4, 4, 12, 12, 8, 4,  4, 4, 4};
-	const int b = perHour[(state.gameTime.getHours() + 23) % 24];
+	const int b = perHour[state.gameTime.getHours()];
 	const int wanted = b / 2 + randBoundsInclusive(state.rng, 0, b);
 
 	// FUN_00034b14: of the EXE's 80 vehicle slots, keep 45 free less one per X-COM vehicle (25 once
@@ -720,10 +719,11 @@ int City::dispatchAmbientTraffic(GameState &state)
 		{
 			playerVehicles++;
 		}
-		else if (veh->city.id == id && (veh->tileObject || veh->ambientTraffic))
+		else if (veh->city.id == id && (veh->tileObject || veh->ambientTraffic ||
+		                                (veh->owner && veh->owner->policeStock.count(veh->type))))
 		{
-			// Reserve room for traffic waiting to leave a building too. Otherwise a blocked exit
-			// can accumulate another batch at every dispatch even though the map is already full.
+			// ISO UFO2P.EXE 0x971CA counts allocated slots even inside buildings. Include queued
+			// traffic and dispatched police, but not OpenApoc's parked commercial inventory.
 			othersAbout++;
 			aliensAbout = aliensAbout || (veh->tileObject && veh->owner == aliens);
 		}
@@ -804,15 +804,8 @@ int City::dispatchAmbientTraffic(GameState &state)
 		}
 		veh->ambientTraffic = true;
 		veh->homeBuilding = source;
+		// ISO UFO2P.EXE 0xC1EDF / 0xC2061: ordinary road and air trips end at arrival.
 		veh->setMission(state, VehicleMission::gotoBuilding(state, *veh, dest, false));
-		// Keep the existing return journey: replacing it with one-way retirement reduced visible
-		// civilian traffic by a third in the six-hour comparison from the same new-game save.
-		if (dest->owner != veh->owner)
-		{
-			// An artificial stop inside the destination consumes a reserved traffic slot while
-			// hiding the car from the map. Continue the return leg as soon as the exit is free.
-			veh->addMission(state, VehicleMission::gotoBuilding(state, *veh, source), true);
-		}
 		LogInfo("Traffic: {0} {1} from {2} to {3}", veh->owner.id, veh->type.id, source.id,
 		        dest.id);
 		sent++;

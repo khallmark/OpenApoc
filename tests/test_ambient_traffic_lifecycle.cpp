@@ -24,6 +24,7 @@
 #include "tests/test_helpers.h"
 #include <algorithm>
 #include <cmath>
+#include <glm/geometric.hpp>
 #include <map>
 #include <vector>
 
@@ -332,43 +333,217 @@ bool test_freight()
 	return true;
 }
 
-bool test_police_patrols()
+bool test_noon_traffic()
 {
 	auto state = mksp<GameState>();
 	TEST_REQUIRE(loadStartedGameState(*state, commonPath, gamePath), "could not load city fixture");
-	auto city = state->current_city;
-	StateRef<Organisation> police{state.get(), "ORG_MEGAPOL"};
-	StateRef<VehicleType> type{state.get(), "VEHICLETYPE_POLICE_HOVERCAR"};
+	// The original table changes from 4 to 10 at noon. Both batches fit in an empty city.
+	for (auto [hour, size] : {std::pair{11, 4}, std::pair{12, 10}})
+	{
+		state->gameTime = GameTime(hour * TICKS_PER_HOUR);
+		state->rng.seed(137);
+		auto rng = state->rng;
+		const int expected = size / 2 + randBoundsInclusive(rng, 0, size);
+		const int sent = state->current_city->dispatchAmbientTraffic(*state);
+		TEST_CHECK(sent == expected, "at {0}:00 expected {1} trips, got {2}", hour, expected, sent);
+	}
+	return true;
+}
+
+bool test_liner_timers()
+{
+	GameState state;
+	TEST_REQUIRE(loadStartedGameState(state, commonPath, gamePath), "could not load city fixture");
+	state.fillOrgStartingProperty();
+	auto city = state.current_city;
+	StateRef<Organisation> company{&state, "ORG_TRANSTELLAR"};
+	auto now = state.gameTime.getTicks();
+	int flights = 0;
+	for (auto &m : company->recurring_missions[city])
+	{
+		if (!m.usesSpaceLinerSchedule())
+			continue;
+		TEST_REQUIRE(m.time >= now && m.time <= now + 40000 && (m.time - now) % 4 == 0,
+		             "wrong initial liner timer");
+		auto before = state.vehicles.size();
+		m.execute(state, city, company);
+		TEST_REQUIRE(state.vehicles.size() == before + 1, "each direction needs a fresh liner");
+		TEST_REQUIRE(m.time >= now + 30000 && m.time <= now + 50000 && (m.time - now) % 4 == 0,
+		             "wrong repeat timer");
+		auto ports = city->spaceports;
+		city->spaceports.clear();
+		m.time = now;
+		m.execute(state, city, company);
+		TEST_REQUIRE(state.vehicles.size() == before + 1 && m.time >= now + 30000 &&
+		                 m.time <= now + 50000,
+		             "missing port must consume the timer without allocating");
+		city->spaceports = ports;
+		flights++;
+	}
+	TEST_REQUIRE(flights == 2, "missing liner route");
+	return true;
+}
+
+bool test_parked_response()
+{
+	GameState state;
+	TEST_REQUIRE(loadStartedGameState(state, commonPath, gamePath), "could not load city fixture");
+	auto city = state.current_city;
+	StateRef<Organisation> police{&state, "ORG_MEGAPOL"};
+	StateRef<VehicleType> type{&state, "VEHICLETYPE_POLICE_HOVERCAR"};
 	for (auto &building : city->buildings)
 	{
 		if (building->owner != police || !city->hasVehicleAccess(*building, *type))
 			continue;
-		for (int i = 0; i < 4; i++)
-		{
-			auto v = city->placeVehicle(*state, type, police, building);
-			v->homeBuilding = building;
-		}
-		break;
+		auto car = city->placeVehicle(state, type, police, building);
+		car->homeBuilding = building;
+		auto other = state.getPlayer();
+		police->current_relations[other] = 0;
+		auto visitor = city->placeVehicle(state, type, other, car->position + Vec3<float>{2, 0, 1});
+		state.update(vanillaTicks(18));
+		TEST_REQUIRE(car->missions.empty(), "neutral vehicle triggered police response");
+		StateRef<Organisation> psyke{&state, "ORG_PSYKE"};
+		police->current_relations[psyke] = -100;
+		auto rescue = city->placeVehicle(state, {&state, "VEHICLETYPE_RESCUE_TRANSPORT"}, psyke,
+		                                 car->position + Vec3<float>{1, 0, 1});
+		TEST_REQUIRE(rescue->tileObject && !rescue->canDefend(),
+		             "invalid civilian response fixture");
+		state.update(vanillaTicks(18));
+		TEST_REQUIRE(car->missions.empty(), "parked police responded to a Rescue Transport");
+		police->current_relations[other] = -100;
+		state.update(vanillaTicks(18));
+		TEST_REQUIRE(std::any_of(car->missions.begin(), car->missions.end(),
+		                         [&](const auto &m)
+		                         {
+			                         return m.type == VehicleMission::MissionType::AttackVehicle &&
+			                                m.targetVehicle.get() == visitor.get();
+		                         }),
+		             "parked hovercar did not respond to a nearby hostile");
+		return true;
 	}
+	return false;
+}
+
+bool test_flight_speed()
+{
+	GameState state;
+	TEST_REQUIRE(loadStartedGameState(state, commonPath, gamePath), "could not load city fixture");
+	auto v = state.current_city->placeVehicle(state, {&state, "VEHICLETYPE_AIRTAXI"},
+	                                          state.getPlayer(), Vec3<float>{60.5f, 60.5f, 9.5f});
+	v->goalPosition = v->position + Vec3<float>{10, 0, 0};
+	v->requestedFlightSpeed = 12;
+	v->update(state, 1);
+	float first = glm::length(v->velocity);
+	TEST_REQUIRE(first >= 1 && first <= 10, "aircraft did not accelerate from rest");
+	state.gameTime.addTicks(1);
+	v->update(state, 7);
+	TEST_REQUIRE(glm::length(v->velocity) == first, "accelerated twice inside two vanilla ticks");
+	state.gameTime.addTicks(7);
+	v->update(state, 8);
+	TEST_REQUIRE(glm::length(v->velocity) == std::min(12.0f, first * 2), "wrong second step");
+	state.gameTime.addTicks(8);
+	v->requestedFlightSpeed = 0.5f;
+	v->update(state, 96);
+	TEST_REQUIRE(glm::length(v->velocity) == 0.5f, "deceleration overshot requested speed");
+	return true;
+}
+
+bool test_civilian_flight_timing()
+{
+	GameState state;
+	TEST_REQUIRE(loadStartedGameState(state, commonPath, gamePath), "could not load city fixture");
+	auto city = state.current_city;
+	StateRef<VehicleType> type{&state, "VEHICLETYPE_AIRTRANS"};
+	StateRef<Organisation> owner{&state, "ORG_TRANSTELLAR"};
+	for (int diagonal : {0, 1})
+	{
+		const Vec3<int> start{60, 60 + diagonal * 5, 9};
+		auto v = city->placeVehicle(state, type, owner, Vec3<float>(start) + Vec3<float>(0.5f));
+		v->ambientTraffic = true;
+		TEST_REQUIRE(v->setMission(state, VehicleMission::gotoLocation(
+		                                      state, *v, start + Vec3<int>{1, diagonal, 0})),
+		             "could not start cruise leg");
+		v->update(state, 1);
+		// Airtrans requests speed 8: 384 / (8 * 3) straight or 384 / (8 * 2) diagonal.
+		const float distance = diagonal ? std::sqrt(2.0f) * 32 : 32;
+		const float duration = distance * TICK_SCALE / v->requestedFlightSpeed;
+		TEST_REQUIRE(std::abs(duration - vanillaTicks(diagonal ? 24 : 16)) < 0.01f,
+		             "unexpected cruise duration {0}", duration);
+	}
+	StateRef<Building> source, destination;
+	TEST_REQUIRE(findFerryRoute(state, source, destination), "no accessible pad");
+	const Vec3<float> above =
+	    Vec3<float>(*source->landingPadLocations.begin()) + Vec3<float>{0.5f, 0.5f, 1.5f};
+	auto v = city->placeVehicle(state, type, owner, above);
+	v->ambientTraffic = true;
+	TEST_REQUIRE(v->setMission(state, VehicleMission::gotoBuilding(state, *v, source)),
+	             "could not start landing");
+	for (unsigned elapsed = 0; elapsed < vanillaTicks(48) - STEP_TICKS; elapsed += STEP_TICKS)
+		v->update(state, STEP_TICKS);
+	TEST_REQUIRE(v->tileObject && v->position.z < above.z, "landing ended early or never began");
+	v->update(state, STEP_TICKS);
+	TEST_REQUIRE(v->isDead(), "empty flight did not retire after the pad countdown");
+	state.cleanUpDeathNote();
+
+	auto liner = city->placeVehicle(state, {&state, "VEHICLETYPE_SPACE_LINER"}, owner, source);
+	liner->ambientTraffic = true;
+	TEST_REQUIRE(liner->setMission(state, VehicleMission::gotoBuilding(state, *liner, destination)),
+	             "could not start departure");
+	auto launching = [&]()
+	{
+		return !liner->missions.empty() &&
+		       liner->missions.front().type == VehicleMission::MissionType::TakeOff;
+	};
+	for (unsigned elapsed = 0; elapsed < vanillaTicks(48) - STEP_TICKS; elapsed += STEP_TICKS)
+		liner->update(state, STEP_TICKS);
+	TEST_REQUIRE(launching() && liner->tileObject, "liner skipped part of the launch countdown");
+	liner->update(state, STEP_TICKS);
+	TEST_REQUIRE(!launching() && liner->tileObject, "liner still launching after the countdown");
+	return true;
+}
+
+bool test_police_patrols()
+{
+	auto state = mksp<GameState>();
+	TEST_REQUIRE(loadStartedGameState(*state, commonPath, gamePath), "could not load city fixture");
+	StateRef<Organisation> police{state.get(), "ORG_MEGAPOL"};
+	StateRef<VehicleType> type{state.get(), "VEHICLETYPE_POLICE_HOVERCAR"};
+	StateRef<VehicleType> road{state.get(), "VEHICLETYPE_POLICE_CAR"};
 	auto patrols = [&]()
 	{
 		std::vector<sp<Vehicle>> result;
 		for (auto &[id, v] : state->vehicles)
-			if (v->owner == police && v->type == type && !v->isDead() && !v->missions.empty() &&
-			    v->missions.back().type == VehicleMission::MissionType::Patrol)
+			if (v->owner == police && v->type == type && !v->isDead() && v->currentBuilding &&
+			    v->missions.empty() && !v->tileObject)
 				result.push_back(v);
 		return result;
 	};
 	state->fillOrgStartingProperty();
 	auto opening = patrols();
-	TEST_REQUIRE(opening.size() == 3, "expected three opening police flights");
-	TEST_REQUIRE(launchedAndMoving(*state, *opening.front()), "hovercar did not take off");
+	for (auto mode : {type, road})
+		TEST_REQUIRE(police->policeStock.at(mode) == 2 && police->pendingPolice.at(mode) == 0,
+		             "opening dispatch did not consume three of five vehicles");
+	TEST_REQUIRE(opening.size() == 3, "expected three parked response hovercars");
 	state->updateEndOfHour();
 	TEST_REQUIRE(patrols() == opening, "hourly dispatch duplicated active patrols");
 	opening.front()->die(*state, true);
-	TEST_REQUIRE(patrols().size() == 2, "lost patrol was not removed");
+	TEST_REQUIRE(patrols().size() == 2 && police->pendingPolice.at(type) == 1,
+	             "lost patrol was not queued for replacement");
+	police->policeStock[type] = 0;
 	state->updateEndOfHour();
-	TEST_REQUIRE(patrols().size() == 3, "reserve did not replace lost patrol");
+	TEST_REQUIRE(patrols().size() == 2 && police->pendingPolice.at(type) == 1,
+	             "lost request while out of stock");
+	police->policeStock[type] = 1;
+	state->updateEndOfHour();
+	TEST_REQUIRE(patrols().size() == 3 && police->pendingPolice.at(type) == 0 &&
+	                 police->policeStock.at(type) == 0 && police->policeStock.at(road) == 2,
+	             "reserve did not replace only the lost patrol");
+	// Three parked hovercars and three road patrols leave 29 slots for civilian traffic.
+	state->gameTime = GameTime(12 * TICKS_PER_HOUR);
+	int sent = 0;
+	for (int i = 0; i < 8; i++)
+		sent += state->current_city->dispatchAmbientTraffic(*state);
+	TEST_CHECK(sent == 29, "expected six police slots to be reserved, got {0} trips", sent);
 	return true;
 }
 
@@ -376,7 +551,7 @@ bool test_civilian_demand()
 {
 	GameState state;
 	TEST_REQUIRE(loadStartedGameState(state, commonPath, gamePath), "could not load city fixture");
-	config().set("OpenApoc.NewFeature.CallExistingFerry", false);
+	config().set("OpenApoc.NewFeature.CallExistingFerry", true);
 	auto city = state.current_city;
 	const auto before = state.agents.size();
 	for (int i = 0; i < 30; i++)
@@ -484,7 +659,7 @@ bool test_taxi_pickup()
 	             "existing-fleet option did not reuse the parked Autotaxi");
 	for (int i = 0; i < 10 * TICKS_PER_MINUTE && rider->currentVehicle; i += STEP_TICKS)
 		parked->update(state, STEP_TICKS);
-	TEST_REQUIRE(rider->currentBuilding == to && !parked->isDead(), "fleet taxi failed delivery");
+	TEST_REQUIRE(rider->currentBuilding == to && parked->isDead(), "fleet taxi did not retire");
 	RemovedAccess access;
 	access.remove(state, *city, *from, true);
 	rider->transfer(state, from);
@@ -531,6 +706,11 @@ int main(int argc, char **argv)
 	                     {"permanent_protected", test_permanent_protected},
 	                     {"intact_destination", test_intact_destination},
 	                     {"future_return_not_active", test_future_return_not_active},
+	                     {"noon_traffic", test_noon_traffic},
+	                     {"liner_timers", test_liner_timers},
+	                     {"flight_speed", test_flight_speed},
+	                     {"civilian_flight_timing", test_civilian_flight_timing},
+	                     {"parked_response", test_parked_response},
 	                     {"police_patrols", test_police_patrols},
 	                     {"taxi_pickup", test_taxi_pickup},
 	                     {"freight", test_freight},

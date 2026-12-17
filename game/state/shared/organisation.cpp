@@ -458,7 +458,7 @@ void Organisation::updateMissions(
 #endif
 	for (auto &m : recurring_missions[state.current_city])
 	{
-		if (m.time < state.gameTime.getTicks())
+		if (m.time <= state.gameTime.getTicks())
 		{
 			m.execute(state, state.current_city, currentOrg);
 		}
@@ -776,6 +776,12 @@ void Organisation::updateVehicleAgentPark(GameState &state)
 	const bool useSpawnTable = !state.vehicleParkSpawnTable.empty();
 	for (auto &entry : vehiclePark)
 	{
+		if (policeStock.count(entry.first))
+			continue;
+		// Passenger trips allocate their own vehicle, not a daily fleet purchase.
+		if (providesTransportationServices &&
+		    (entry.first.id == "VEHICLETYPE_AUTOTAXI" || entry.first.id == "VEHICLETYPE_AIRTAXI"))
+			continue;
 		int countVehicles = 0;
 		for (auto &v : state.vehicles)
 		{
@@ -958,7 +964,10 @@ void Organisation::buyFromParkSpawnTable(GameState &state)
 		{
 			continue;
 		}
-		int owned = 0;
+		auto stock = policeStock.find(type);
+		if (stock != policeStock.end() && !pendingPolice.count(type))
+			continue; // New game supplies a fixed stock before the first dispatch.
+		int owned = stock == policeStock.end() ? 0 : stock->second;
 		for (auto &v : state.vehicles)
 		{
 			if (v.second->owner.id == id && v.second->type == type && !v.second->isDead() &&
@@ -985,6 +994,12 @@ void Organisation::buyFromParkSpawnTable(GameState &state)
 		}
 		if (price <= 0 || price > budget)
 		{
+			continue;
+		}
+		if (stock != policeStock.end())
+		{
+			stock->second++;
+			budget -= price;
 			continue;
 		}
 		StateRef<Building> building = pickRandom(state.rng, buildingsRandomizer);
@@ -1450,9 +1465,46 @@ Organisation::MissionPattern::MissionPattern(uint64_t minIntervalRepeat, uint64_
 {
 }
 
+bool Organisation::RecurringMission::usesSpaceLinerSchedule() const
+{
+	// Existing saves keep their next due time and the old extractor's 2–6 minute bounds.
+	return (pattern.target == MissionPattern::Target::ArriveFromSpace ||
+	        pattern.target == MissionPattern::Target::DepartToSpace) &&
+	       pattern.allowedTypes.size() == 1 &&
+	       pattern.allowedTypes.begin()->id == "VEHICLETYPE_SPACE_LINER" &&
+	       ((pattern.minIntervalRepeat == 2 * TICKS_PER_MINUTE &&
+	         pattern.maxIntervalRepeat == 6 * TICKS_PER_MINUTE) ||
+	        (pattern.minIntervalRepeat == vanillaTicks(7500) &&
+	         pattern.maxIntervalRepeat == vanillaTicks(12500)));
+}
+
 void Organisation::RecurringMission::execute(GameState &state, StateRef<City> city,
                                              StateRef<Organisation> owner)
 {
+	if (owner.id == "ORG_TRANSTELLAR" && city.id == "CITYMAP_HUMAN" && usesSpaceLinerSchedule())
+	{
+		// UFO2P.EXE 0xC57C0: reset even when no port can accept the flight.
+		time =
+		    state.gameTime.getTicks() + vanillaTicks(randBoundsInclusive(state.rng, 7500, 12500));
+		auto type = *pattern.allowedTypes.begin();
+		std::vector<StateRef<Building>> ports;
+		for (auto &port : city->spaceports)
+			if (port->isAlive() && city->hasVehicleAccess(*port, *type))
+				ports.push_back(port);
+		if (ports.empty())
+			return;
+		auto port = pickRandom(state.rng, ports);
+		const bool inbound = pattern.target == MissionPattern::Target::ArriveFromSpace;
+		auto liner =
+		    inbound ? city->placeVehicle(state, type, owner,
+		                                 VehicleMission::getRandomMapEdgeCoordinates(state, city))
+		            : city->placeVehicle(state, type, owner, port);
+		liner->homeBuilding = port;
+		liner->ambientTraffic = true;
+		liner->setMission(state, inbound ? VehicleMission::gotoBuilding(state, *liner)
+		                                 : VehicleMission::departToSpace(state, *liner));
+		return;
+	}
 	time = state.gameTime.getTicks() +
 	       randBoundsInclusive(state.rng, pattern.minIntervalRepeat, pattern.maxIntervalRepeat);
 
