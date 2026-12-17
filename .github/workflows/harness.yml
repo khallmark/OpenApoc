@@ -25,4 +25,4 @@ jobs:
           python3 -m pytest -q tools/test_oa_*.py
           python3 tools/test_oa_run_results.py
           python3 tools/test_oa_skirmish.py
-          PYTHONPATH=tools:tools/voyager python3 -m unittest -v tools/voyager/test_boundary.py
+          PYTHONPATH=tools:tools/voyager python3 -m unittest -v tools/voyager/test_boundary.py tools/voyager/test_coach.py

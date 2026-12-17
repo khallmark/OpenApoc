@@ -191,6 +191,21 @@ for op in [lambda: open(%r), lambda: open(%r), lambda: socket.socket().connect(%
             if (Path(tmp) / 'run').exists():  # case-insensitive volume, as on macOS by default
                 self.assertTrue(diagnostics.inside(Path(tmp) / 'run' / 'private', run))
 
+    def test_alert_hides_alien_count(self):
+        h = Mock()
+        for crew, owner, threat in [(3, 'ORG_GOVERNMENT', 0), (12, 'ORG_OTHER', 1)]:
+            # Harness::Status replaces every space in the stage detail with an underscore.
+            h.status.return_value.raw = ('OK stage=AlertScreen w=1280 h=720 mouse=0,0 port=18101 '
+                                         f'detail=alert_building=Eden_Mansions_crew={crew}_owner={owner}'
+                                         f'_threatens_base={threat}_selected_agents=0_boarding=-_soldier_rows=-')
+            self.assertEqual(observer.visible(h, 'AlertScreen'), {'alert_building': 'Eden_Mansions'})
+
+    def test_unknown_alert_detail_is_not_published(self):
+        h = Mock()
+        for detail in ['none', '-_crew=2_owner=X', 'A_owner=X_crew=3', 'A_crew=bad', 'A_owner=X']:
+            h.status.return_value.raw = f'OK stage=AlertScreen detail=alert_building={detail}'
+            self.assertEqual(observer.visible(h, 'AlertScreen'), {'alert_building': 'none'}, detail)
+
 
 if __name__ == '__main__':
     unittest.main()
