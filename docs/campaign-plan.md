@@ -1195,7 +1195,7 @@ The reconciliations worth knowing before you follow any single guide verbatim.
 | 18 | All three guides: the alien dimension is a uniform grind | **Destroying the Organic Factory (#7) permanently stops weekly UFO growth** ([§3.7](#37-the-organic-factory-shuts-the-tap-off)). No guide mentions it. | **[V]** |
 | 19 | All three guides: agents improve by training | Combat awards stats too, on a second track ([§2.5](#25-healing-and-training--the-hourly-engine)). Gym-only agents improve strictly slower than agents who also fight. | **[V]** |
 | 20 | "Androids cannot improve their stats" **[AOW]** | They cannot **train** (`canTrain=false`) but they do gain from combat at **10 %** rate. Hybrids have the *same* rates as humans; their psi edge is starting stats, not learning rate. | **[D]** |
-| 21 | Marketing / folklore: "the AI learns" | It does not. Fixed behaviour modes; the only `EXPERIEN.DAT` machinery is **your** agents' post-battle stat gain. See [§16](#16-ai-fidelity--and-the-learning-ai-question). | **[NI]** |
+| 21 | Marketing / folklore: "the AI learns" | Retail learns from tactical orders across battles. OpenApoc tests the model offline but still uses fixed rules in play. See [§16](#16-ai-fidelity--and-the-learning-ai-question). | **[V]** |
 | 22 | "Researching Dimension Gates is of no gameplay consequence" **[LIL]** | True for its output, false operationally: an idle lab wastes `totalSkill` man-hours **every hour**. Always have a project queued. | **[D]** |
 
 ---
@@ -1247,49 +1247,42 @@ Re-checked against **`khallmark/FixShitUp`**. Several items from this document's
 | 1 | ~~**Alien AI never takes cover.**~~ **Resolved:** the recovered TACP cover metric is implemented and reached from production (`unitaivanilla.cpp`, `unitaibehavior.cpp`; see `docs/HANDOFF.md`). Was: `getTakeCoverMovement` returned null, so Normal/Cautious/Evasive collapsed to kneel-or-prone. | [§16.2](#162-what-openapoc-implements-and-what-it-does-not) |
 | 2 | **Wounded penalties and AI medkit use** are absent — no recovered TU/accuracy constants. | gap matrix, issue #265 |
 | 3 | **Cloak tick thresholds** and **Entropy Enzyme** spread constants unbound; `HAZARD_SPREAD_CHANCE` is still a made-up number. | gap matrix |
-| 4 | **`TACDATA/EXPERIEN.DAT` is not extracted.** `processExperience` is X-COM 1/2 prior-art carrying its own `FIXME: Ensure correct`, so agent progression is *plausible*, not *faithful*. | [battleunit.cpp:4171](../game/state/battle/battleunit.cpp#L4171) |
+| 4 | **Live tactical learning is missing.** `TACDATA/EXPERIEN.DAT` holds graded AI orders. Agent stat awards use a separate path. | [Battle AI](original-game/subsystems/battle-ai.md), [BattleUnit::processExperience](../game/state/battle/battleunit.cpp#L4484) |
 | 5 | **Multi-tile unit pathing/drawing** has no recovered TACP table. | gap matrix |
 | 6 | **Vehicle attack ladder** (100/80/50/10) and `Rules of engagement` remain unbound. | gap matrix |
 | 7 | **Bribe / diplomatic-rift dollar formulas** unbound, so [§11.3](#113-cash-tactics) diplomacy advice is directional only. | gap matrix |
 | 8 | Score still accrues partly in `cityview.cpp`. (`weekScore.reset()` has moved out of the weekly funding screen into `weeklyPlayerUpdate`, so the week rolls over whether or not the screen is shown.) | `game/ui/tileview/cityview.cpp` |
 
-Items 1–4 are **blocked on reverse-engineering evidence, not on effort.** Inventing the constants
+Items 2–4 still need retail evidence. Inventing the constants
 would reintroduce exactly the made-up numbers `docs/original-game/` exists to eliminate.
 
 ## 16. AI fidelity — and the "learning AI" question
 
-The original game's marketing promised an AI that learns. **It does not, and it never did.**
+**The original learns across battles.** OpenApoc currently runs the learned model only in tests.
 
 ### 16.1 What is actually in the binary
 
-***[V]*** — from the Ghidra work in `OpenApoc-og-research` over `TACP.EXE` / `UFO2P.EXE`, and from
-[original-game/subsystems/battle-ai.md](original-game/subsystems/battle-ai.md).
+**[V]** Retail scores candidate orders and logs their outcomes in `EXPERIEN.DAT`. When an
+ordinary single-player battle writes new records, debrief keeps the latest 10,000, gives recent
+outcomes more weight and writes a new `BRAIN.DAT`. The next battle loads that model. `WEAPEXP.DAT`
+holds two separate effectiveness tables. See the [binary evidence and scoring comparison](original-game/subsystems/battle-ai.md#retail-learning).
+Your agents' [stat gains](#25-healing-and-training--the-hourly-engine) are independent.
 
-The only adaptation machinery anywhere in the binaries is `TACDATA/EXPERIEN.DAT` and the printable
-string **`Experience Processing`** — and that is the *agent* post-battle stat award described in
-[§2.5](#25-healing-and-training--the-hourly-engine), i.e. **your** units getting better, not the
-aliens'. There is no printable `learn`, `adapt`, `evolve`, or `remember` in either executable, no
-persistent per-encounter weighting, and nothing that carries tactical state between battles.
-
-The alien AI is a **fixed behaviour set**, specified in
-[tools/extractors/docs/ai.txt](../tools/extractors/docs/ai.txt) and confirmed by TACP printable
-strings (`Cautious mode`, `Aggressive mode`, `Kneel down`, `Unit has gone berserk`,
-`Unit critically wounded`, `Unit under fire`):
+The fork still uses [fixed behaviour rules](../game/state/battle/ai/unitaibehavior.cpp#L76-L142)
+based on [ai.txt](../tools/extractors/docs/ai.txt):
 
 | Mode | Behaviour |
 |---|---|
 | Default | Always on. Turn to the focused/closest enemy; turn toward incoming fire from an unseen shooter; attack unless on Cease Fire. |
 | Vanilla | Idle movement to a random unoccupied LOS block; weapon/grenade/melee selection by a priority score; random morale-driven retreat. |
-| Normal | Take cover against the threat if better cover exists, else kneel. Potshots from cover. |
-| Cautious | Always take cover; prone if possible, else kneel. Potshots from cover. |
+| Normal | Sometimes seek cover. If no move wins, consider kneeling under pressure or when unable to fire. |
+| Evasive (Cautious) | Always check for cover when stationary. If no move wins, try prone, then kneel. |
 | Aggressive | **Nothing** — deliberately a no-op, so Default + Vanilla drive the unit. |
 | Panic Run / Panic Freeze / Berserk | Morale states: drop items and flee / do nothing / fire at random targets. |
 
-What looks like escalating alien competence across a campaign is not learning. It is two score
-gates ([§11.4](#114-score-drives-alien-tech)) swapping in better *equipment*, plus the weekly fleet
-and mission-preference tables ([§3.2](#32-weekly-fleet-reinforcement),
-[§3.3](#33-what-the-aliens-will-do-each-week)) sending bigger *ships*. The decision-making is
-identical in week 1 and week 30.
+Learning does not guarantee a harder opponent. [Equipment upgrades](#114-score-drives-alien-tech),
+[fleet growth](#32-weekly-fleet-reinforcement) and [mission mix](#33-what-the-aliens-will-do-each-week)
+can also change difficulty without any change to the model.
 
 ### 16.2 What OpenApoc implements, and what it does not
 
@@ -1305,25 +1298,13 @@ and OpenApoc issue #265:
 | Tactical retreat chance | implemented | `neutralizedPercent − 50`; the older formula was always zero |
 | Group teleporter move | implemented | full-teleporter units teleport, the rest walk |
 | Mind Shield (+30, cap 200) | implemented | locked to TACP `FUN_0009b780` @ `0x9B780` |
-| **Normal / Cautious cover + potshots** | **missing** | `getTakeCoverMovement` returns null — units never actually take cover |
-| **Evasive seek-cover** | **missing** | kneel/prone fallback only |
+| Cover | partial | [UnitAIHelper](../game/state/battle/ai/unitaihelper.cpp#L146) compares allied positions with staying put. Map waypoints are missing. |
+| Learned order scoring | offline only | [Model tests](../tests/test_battle_ai_model.cpp) cover factory and refitted scores. Live orders and saves still use the existing AI. |
 | **Wounded move / shoot penalty** | **missing** | string `Unit critically wounded` exists; no recovered constants |
 | **Wounded medkit use in cover** | **missing** | no AI heal path |
 | **Cloak thresholds** | **missing** | type `0x0a` extracted, tick thresholds unbound |
 | **Entropy Enzyme constants** | **missing** | `HAZARD_SPREAD_CHANCE` still a made-up number |
 | **Multi-tile unit path / draw** | **missing** | no TACP table recovered |
 
-**The tactically important gap is cover.** Because `getTakeCoverMovement` returns null, aliens
-never break line of sight, never fall back to hard cover, and never trade shots from a defended
-position — they close and they shoot. That makes the guide's core ground doctrine
-([§12.2](#122-ground-combat) — hold a corridor and let them walk into your fire) **more effective
-in OpenApoc than it was in the original**, and it means a squad tuned against OpenApoc's aliens is
-tuned against a meaningfully softer opponent than the 1997 game presented.
-
-Two honest consequences:
-
-- Any difficulty tuning derived from play against current OpenApoc is optimistic, and will need
-  revisiting when cover lands.
-- Several of these gaps are **blocked on evidence, not effort** — the constants are simply not
-  recovered from TACP yet. Guessing them would reintroduce exactly the invented numbers this
-  project has been removing.
+Compare repeated battles under controlled conditions before drawing conclusions about the
+effect of learning on difficulty. One skirmish cannot show cross-battle adaptation.
