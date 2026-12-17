@@ -1,7 +1,7 @@
 // Bake the roster's procedural parts and bind-space texture projections, not
 // camera views or animation frames. The native viewer moves the joints, casts
 // shadows and shades the parts from its own camera. Keep the output private.
-import {mkdirSync,writeFileSync} from 'node:fs';
+import {existsSync,mkdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {launchBrowser,rosterPage} from './pixel_driver.mjs';
 
@@ -46,8 +46,9 @@ function bake(){
   // A rigid part has exactly two shapes, so select the vertex stream directly.
   programs[name]={vs:vs.replace(/^#define USE_MORPH\w+$/gm,''),fs,constants};
  }
+ window.prepareStudies=keys=>{window.bakedStudies=createStudies(renderer,keys)};
  window.bakeStudy=async key=>{
-  const model=(await studies)[key],{scene,offset,yaw}=model;
+  const model=(await window.bakedStudies)[key],{scene,offset,yaw}=model;
   model.update(0,0,0,true);renderer.render(scene,camera);
   const sun=scene.children.find(m=>m.castShadow&&m.isLight);
   const meshes=[],bones=[],vertices=[],indices=[];
@@ -68,6 +69,7 @@ function bake(){
     for(let c=0;c<a.itemSize;c++)vertices.push(a.array[i*a.itemSize+c]);
    if(!m.parent.isBone)throw Error(`Unexpected parent ${m.parent.type}`);
    meshes.push({first,count:indices.length-first,bone:bones.indexOf(m.parent),local:m.matrix.toArray(),
+    equipment:mat.userData.equipment?1:0,emissive:mat.emissive.toArray(),
     color:mat.color.toArray(),specular:mat.specular.toArray(),shine:mat.shininess,map,order:mat.id,center:g.boundingSphere.center.toArray()});
   });
   const skeleton=bones.map(b=>({parent:bones.indexOf(b.parent),name:b.name,portrait:b.matrix.toArray()}));
@@ -75,20 +77,27 @@ function bake(){
    model.update(0,0,mode,false);renderer.render(scene,camera);shader(scene.overrideMaterial,name);
   }
   bones.forEach((b,i)=>skeleton[i].origin=b.position.toArray());
-  const meta={yaw,offset,extent:model.extent,lights,meshes,skeleton,shadow:sun.shadow.matrix.toArray(),lightView:sun.shadow.camera.matrixWorldInverse.toArray(),
+  // Register gameplay sprites against the standing mesh, never the portrait or a lifted foot.
+  const floor=new T.Box3().setFromObject(scene,true).min.y;
+  const meta={yaw,offset,extent:model.extent,floor,lights,meshes,skeleton,shadow:sun.shadow.matrix.toArray(),lightView:sun.shadow.camera.matrixWorldInverse.toArray(),
    lightProjection:sun.shadow.camera.projectionMatrix.toArray(),angles:turns.angles.value.flatMap(m=>m.toArray()),rays:turns.rays.value.flatMap(m=>m.toArray())};
-  return {meta,vertices:encode(new Float32Array(vertices)),indices:encode(new Uint32Array(indices)),front:depth(turns.front.value),depths:depth(turns.depths.value)};
+  const result={meta,vertices:encode(new Float32Array(vertices)),indices:encode(new Uint32Array(indices)),front:depth(turns.front.value),depths:depth(turns.depths.value)};
+  model.dispose?.();
+  return result;
  };
- window.rigKeys=async()=>Object.keys(await studies);
  window.shaders=programs;
 }
 
 const [site]=process.argv.slice(2),dir=join(site,'rigs');
 const browser=await launchBrowser(process.env.CITY_CHROME_HEADLESS_SHELL,1);
 try{
- const page=await rosterPage(browser,site,bake,'xcom2');
+ const page=await rosterPage(browser,site,bake,'xcom1');
+ const keys=JSON.parse(readFileSync(join(site,'catalog.json'))).map(m=>m.key)
+  .filter(key=>existsSync(join(site,key.replace(/^(chrys|mwegg)[12]$/,'$1')+'-fit.bin')));
+ if(!keys.length)throw Error('No fitted studies in this roster');
+ await page.evaluate(keys=>window.prepareStudies(keys),keys);
  mkdirSync(dir,{recursive:true});
- for(const key of await page.evaluate(()=>window.rigKeys())){
+ for(const key of keys){
   const {meta,...arrays}=await page.evaluate(k=>window.bakeStudy(k),key);
   writeFileSync(join(dir,key+'.json'),JSON.stringify(meta));
   for(const [name,data] of Object.entries(arrays))writeFileSync(join(dir,key+'.'+name),Buffer.from(data,'base64'));

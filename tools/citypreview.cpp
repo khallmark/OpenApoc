@@ -11,6 +11,7 @@
 #include <SDL.h>
 #include <algorithm>
 #include <boost/property_tree/json_parser.hpp>
+#include <filesystem>
 #include <fstream>
 #include <future>
 #include <iomanip>
@@ -49,6 +50,27 @@ std::vector<uint8_t> unpack(const std::string &path)
 	return data;
 }
 
+#ifdef GROUND_FX
+void loadArmour(GroundMesh &map, const std::filesystem::path &scene)
+{
+	std::ifstream input(scene.parent_path() / "armour.bin", std::ios::binary);
+	if (!input)
+		return;
+	map.suits.resize(3);
+	for (auto &mesh : map.suits)
+	{
+		uint32_t count;
+		// Three vertices per triangle: position, normal and RGBA paint.
+		if (!input.read(reinterpret_cast<char *>(&count), sizeof(count)) || !count || count % 30 ||
+		    count > 4000000)
+			throw std::runtime_error("Invalid Ground armour mesh");
+		mesh.resize(count);
+		if (!input.read(reinterpret_cast<char *>(mesh.data()), count * sizeof(float)))
+			throw std::runtime_error("Incomplete Ground armour mesh");
+	}
+}
+#endif
+
 struct GroundLayer
 {
 	GroundGL gpu;
@@ -75,8 +97,10 @@ struct GroundLayer
 					bg += (Vec3<double>{112, 151, 178} - bg) *
 					      (.2 * std::clamp((1.3 - d) / .3, 0., 1.));
 					bg *= 1 - p.a / 255.;
-					p = {uint8_t(p.r + round(bg.x)), uint8_t(p.g + round(bg.y)),
-					     uint8_t(p.b + round(bg.z))};
+					// Additive flashes can be brighter than their coverage.
+					auto channel = [](double value)
+					{ return uint8_t(std::min(255., round(value))); };
+					p = {channel(p.r + bg.x), channel(p.g + bg.y), channel(p.b + bg.z)};
 				}
 			}
 	}
@@ -151,6 +175,7 @@ struct Playback
 	double time = 0, end = 0;
 	Uint32 last = 0;
 	bool playing = false;
+	bool unavailable = false;
 	SDL_Rect slider{};
 	void tick()
 	{
@@ -168,24 +193,30 @@ struct Playback
 	}
 	void key(int k, const GroundMesh &map, int level)
 	{
-		if (k == SDLK_LEFTBRACKET || k == SDLK_RIGHTBRACKET)
+		if (k == SDLK_LEFTBRACKET || k == SDLK_RIGHTBRACKET || k == SDLK_HOME)
 		{
-			seed = k == SDLK_LEFTBRACKET ? std::max(1u, seed - 1) : seed + 1;
-			scene.reset();
-			playing = false;
-			time = end = 0;
+			if (k != SDLK_HOME)
+				seed = k == SDLK_LEFTBRACKET ? std::max(1u, seed - 1) : std::min(9999u, seed + 1);
+			*this = Playback{nullptr, seed};
+			return;
 		}
-		if (k != SDLK_f && k != SDLK_b && k != SDLK_HOME)
+		if (k != SDLK_f && k != SDLK_b)
 			return;
 		if (!scene)
 		{
 			scene = GroundFx::stage(map, level, seed);
 			end = GroundFx::duration(*scene);
+			unavailable = !end;
+			if (unavailable)
+			{
+				scene.reset();
+				return;
+			}
 		}
 		tick();
-		if (k != SDLK_f || time >= end)
+		if (k == SDLK_b || time >= end)
 			time = 0;
-		playing = end > 0 && (k == SDLK_b || (k == SDLK_f && !playing));
+		playing = k == SDLK_b || !playing;
 	}
 };
 #endif
@@ -235,6 +266,7 @@ struct Ground
 		layer = mksp<GroundLayer>();
 		layer->map = GroundMesh::decode(bytes, next);
 #ifdef GROUND_FX
+		loadArmour(layer->map, sets[selected].path);
 		playback = Playback{nullptr, playback.seed};
 #endif
 		camera.solo = false;
@@ -272,6 +304,10 @@ struct Ground
 			return show((layout + 1) % map.layouts, size);
 #ifdef GROUND_FX
 		playback.key(k, map, c.level);
+		if (k == SDLK_f && playback.scene && c.spriteFraction == 1)
+			c.spriteFraction = 0;
+		if (k == SDLK_UP || k == SDLK_DOWN)
+			playback.unavailable = false;
 #endif
 		if (!c.spriteFraction && (k == SDLK_q || k == SDLK_e))
 			orbit(k == SDLK_q ? -pi / 4 : pi / 4, c.pitch);
@@ -972,6 +1008,7 @@ Frame Shot::render(Pass pass) const
 	if (layer)
 	{
 		auto c = ground;
+		c.lit = c.spriteFraction < 1;
 		bool animate = !draft && (layer->map.visibleEffect(c, size, true) ||
 		                          layer->map.visibleEffect(c, size, false));
 		if (animate)
@@ -981,7 +1018,8 @@ Frame Shot::render(Pass pass) const
 		if (!draft && playback.scene)
 		{
 			fx = GroundFx::sample(*playback.scene, playback.time, c);
-			fx.shake *= density;
+			c.pan += fx.shake;
+			c.milliseconds = playback.time * 1000;
 			c.effects = &fx;
 			animate = playback.playing;
 		}
@@ -1204,8 +1242,8 @@ void Preview::groundPanel()
 	}
 	std::ostringstream clock;
 	clock << std::fixed << std::setprecision(1) << play.time << " s";
-	hud.label(235 + length, bar + 22, 54, play.scene && !play.end ? "No scene" : clock.str(),
-	          CityHUD::ice, 12);
+	hud.label(235 + length, bar + 22, 54, play.unavailable ? "No scene" : clock.str(), CityHUD::ice,
+	          12);
 	hud.button(290 + length, bar + 4, 26, "‹", SDLK_LEFTBRACKET);
 	hud.label(316 + length, bar + 22, 64, "Seed " + std::to_string(play.seed), CityHUD::white, 12);
 	hud.button(380 + length, bar + 4, 26, "›", SDLK_RIGHTBRACKET);
@@ -1394,17 +1432,18 @@ try
 		uint32_t seed;
 		GroundCamera view{};
 		if (!(std::cin >> layout >> level >> seed >> width >> height >> view.yaw >> view.pitch >>
-		      view.zoom >> view.pan.x >> view.pan.y) ||
+		      view.zoom >> view.pan.x >> view.pan.y >> view.solo >> view.walls >> view.spill) ||
 		    width < 1 || height < 1 || width > 4096 || height > 4096)
 			return EXIT_FAILURE;
 		auto map = GroundMesh::decode(unpack(argv[2]), layout);
-		view.walls = true;
+		loadArmour(map, argv[2]);
+		view.lit = true;
 		view.level = level;
 		auto scene = GroundFx::stage(map, level, seed);
-		GroundGL gpu;
+		GroundGL gpu(GroundGL::Quality::Touch);
 		std::vector<Colour> pixels(width * height);
 		double t;
-		while (std::cin >> t)
+		while (std::cin >> t >> view.level >> view.milliseconds)
 		{
 			auto fx = GroundFx::sample(*scene, t, view);
 			if (std::string(argv[1]) == "--ground-timeline")
@@ -1444,14 +1483,15 @@ try
 	{
 		CityGL renderer;
 		std::vector<Colour> pixels(128 * 128);
-		for (int model = 0; model < 4; ++model)
-			for (int facing = 0; facing < 8; ++facing)
-			{
-				if (!renderer.renderCraft(model, facing, {128, 128}, pixels.data()))
-					return EXIT_FAILURE;
-				std::cout.write(reinterpret_cast<const char *>(pixels.data()), pixels.size() * 4);
-			}
-		return !std::cout;
+		int model, facing;
+		double bank, pitch;
+		while (std::cin >> model >> facing >> bank >> pitch)
+		{
+			if (!renderer.renderCraft(model, facing, bank, pitch, {128, 128}, pixels.data()))
+				return EXIT_FAILURE;
+			std::cout.write(reinterpret_cast<const char *>(pixels.data()), pixels.size() * 4);
+		}
+		return !std::cin.eof() || !std::cout;
 	}
 #ifdef CHARACTER_VIEWER
 	if (argc == 3 && std::string(argv[1]) == "--character-frames")

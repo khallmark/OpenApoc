@@ -85,7 +85,7 @@ bool comparePlant(CityMesh &mesh)
 } // namespace
 
 #ifdef GROUND_GLES
-int compareGroundExplorer()
+int compareGroundExplorer(bool desktop)
 {
 	auto header = readArray<uint32_t>(5);
 	if (header[0] > 96 * 1024 * 1024 || header[3] > 4096 || header[4] > 4096)
@@ -93,12 +93,13 @@ int compareGroundExplorer()
 	auto map = GroundMesh::decode(readArray<uint8_t>(header[0]), header[1]);
 	Vec2<int> size{header[3], header[4]};
 	std::vector<Colour> pixels(size.x * size.y);
-	GroundGL renderer;
+	GroundGL renderer(desktop ? GroundGL::Quality::Desktop : GroundGL::Quality::Touch);
 	for (auto [yaw, pitch, zoom, x, y, level, solo, walls, mesh, split, time] :
 	     readArray<std::array<double, 11>>(header[2]))
 	{
 		GroundCamera camera{yaw,        pitch,       zoom,       {x, y}, int(level),
 		                    bool(solo), bool(walls), bool(mesh), split,  time};
+		camera.lit = split < 1;
 		if (!renderer.render(map, camera, size, pixels.data()))
 			return EXIT_FAILURE;
 		std::cout.write(reinterpret_cast<const char *>(pixels.data()),

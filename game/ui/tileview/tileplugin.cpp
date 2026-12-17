@@ -9,6 +9,7 @@
 #include "game/state/city/vehicle.h"
 #include "game/state/city/vequipment.h"
 #include "game/state/gamestate.h"
+#include "game/state/rules/battle/battleunitanimationpack.h"
 #include "game/state/rules/battle/battleunitimagepack.h"
 #include "game/state/rules/city/vequipmenttype.h"
 #include "game/state/tilemap/tileobject_battlemappart.h"
@@ -174,7 +175,6 @@ bool TilePlugin::drawObject(Renderer &r, const TileObject &object, Vec2<float> p
 			auto unit = static_cast<const TileObjectBattleUnit &>(object).getUnit();
 			if (!unit || unit->isLarge() || unit->isCloaked() || unit->fireDebuffTicksRemaining ||
 			    unit->displayedItem || unit->current_body_state != unit->target_body_state ||
-			    unit->current_movement_state != MovementState::None ||
 			    unit->current_hand_state != HandState::AtEase ||
 			    unit->target_hand_state != HandState::AtEase)
 				return false;
@@ -191,6 +191,27 @@ bool TilePlugin::drawObject(Renderer &r, const TileObject &object, Vec2<float> p
 					break;
 				default:
 					return false;
+			}
+			if (!unit->usingLift && unit->current_movement_state != MovementState::None)
+			{
+				if (unit->current_movement_state != MovementState::Normal ||
+				    unit->current_body_state != BodyState::Standing)
+					return false;
+				// Follow the same distance clock as the classic animation and shadow.
+				const auto &animations = unit->agent->getAnimationPack()->standart_animations;
+				auto walk = animations.find({ItemWieldMode::None, HandState::AtEase,
+				                             MovementState::Normal, BodyState::Standing});
+				if (walk == animations.end())
+					return false;
+				auto direction = walk->second.find(unit->facing);
+				if (direction == walk->second.end() || !direction->second)
+					return false;
+				const auto &clip = *direction->second;
+				if (clip.frame_count <= 0 || clip.units_per_100_frames <= 0)
+					return false;
+				auto frame = unit->getDistanceTravelled() * 100 / clip.units_per_100_frames %
+				             clip.frame_count;
+				pose = "Walk" + std::to_string(clip.frame_count) + "." + std::to_string(frame);
 			}
 			kind = OA_UNIT;
 			id = unit->agent->getImagePack(BodyPart::Body).id;
@@ -211,9 +232,25 @@ bool TilePlugin::drawObject(Renderer &r, const TileObject &object, Vec2<float> p
 		case Type::Vehicle:
 		{
 			auto vehicle = static_cast<const TileObjectVehicle &>(object).getVehicle();
-			if (!vehicle || vehicle->isCloaked() || vehicle->stunTicksRemaining ||
-			    vehicle->crashed || vehicle->banking != VehicleType::Banking::Flat)
+			if (!vehicle || vehicle->isCloaked() || vehicle->stunTicksRemaining || vehicle->crashed)
 				return false;
+			switch (vehicle->banking)
+			{
+				case VehicleType::Banking::Flat:
+					break;
+				case VehicleType::Banking::Left:
+					pose = "Left";
+					break;
+				case VehicleType::Banking::Right:
+					pose = "Right";
+					break;
+				case VehicleType::Banking::Ascending:
+					pose = "Ascending";
+					break;
+				case VehicleType::Banking::Descending:
+					pose = "Descending";
+					break;
+			}
 			// The starting Valkyrie adds passenger and cargo modules inside the stock hull.
 			const auto &initial = vehicle->type->initial_equipment_list;
 			auto remaining =

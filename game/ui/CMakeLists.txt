@@ -187,9 +187,16 @@ if(NOT IOS)
 	set(voxel_dir "${CMAKE_BINARY_DIR}/mods/voxel")
 	add_library(OpenApoc_Voxel MODULE EXCLUDE_FROM_ALL tileview/voxel/plugin.cpp ${CITY_MODEL_SOURCES})
 	target_link_libraries(OpenApoc_Voxel PRIVATE OpenApoc_Library Threads::Threads)
+	# The loader looks beside modinfo.xml, including on multi-config generators.
 	set_target_properties(OpenApoc_Voxel PROPERTIES OUTPUT_NAME tiles PREFIX ""
-		LIBRARY_OUTPUT_DIRECTORY "${voxel_dir}")
+		LIBRARY_OUTPUT_DIRECTORY "$<1:${voxel_dir}>")
 	configure_file(tileview/voxel/modinfo.xml "${voxel_dir}/modinfo.xml" COPYONLY)
+	# Never archive the whole mod directory: a local install may contain private models.dat.
+	add_custom_target(package_voxel_mod
+		COMMAND "${CMAKE_COMMAND}" -E tar cf "${CMAKE_BINARY_DIR}/voxel.zip" --format=zip
+			voxel/modinfo.xml "voxel/$<TARGET_FILE_NAME:OpenApoc_Voxel>"
+		WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/mods"
+		DEPENDS OpenApoc_Voxel VERBATIM)
 endif()
 
 # Build the optional city pass from the WebGL viewer's shader source. Keep the

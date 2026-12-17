@@ -4,6 +4,7 @@
 #include <cmath>
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
+#include <limits>
 #include <stdexcept>
 #include <tuple>
 
@@ -77,7 +78,8 @@ struct Part
 {
 	int kind, sprite, floor;
 	V center;
-	bool removed = false;
+	double until = std::numeric_limits<double>::infinity();
+	bool removed() const { return std::isfinite(until); }
 };
 struct Hit
 {
@@ -123,7 +125,7 @@ struct Grid
 	{
 		if (inside(c))
 			for (int i : cells[key(c)])
-				if (!parts[i].removed && parts[i].kind == kind)
+				if (!parts[i].removed() && parts[i].kind == kind)
 					return i;
 		return -1;
 	}
@@ -172,7 +174,7 @@ struct Grid
 		for (int k : order)
 		{
 			for (int i : cells[k])
-				if (!parts[i].removed)
+				if (!parts[i].removed())
 					type[k] |= parts[i].kind ? 2 : 1;
 			if (type[k] && k < size.x * size.y)
 			{
@@ -209,9 +211,48 @@ struct Pose
 };
 struct Actor
 {
+	struct Fall
+	{
+		double start, from, to;
+	};
 	V at;
 	std::vector<Pose> poses;
+	std::vector<Fall> falls;
+
+	V eye(double time) const
+	{
+		for (auto f = falls.rbegin(); f != falls.rend(); ++f)
+			if (time >= f->start)
+			{
+				double elapsed = time - f->start;
+				return {at.x, at.y, 9 + std::max(f->to, f->from - 210 * (elapsed * elapsed))};
+			}
+		return at;
+	}
 };
+
+// A tall corner or side post need not intersect the centre of the actor's tile.
+double featureTop(const GroundMesh &map, int slot)
+{
+	auto batch = std::find_if(map.batches.begin(), map.batches.end(), [&](const auto &b)
+	                          { return b.offset / 8 + b.copies > size_t(slot); });
+	double top = -std::numeric_limits<double>::infinity();
+	if (batch == map.batches.end() || batch->effect == "joined" || batch->effect == "shaft")
+		return top;
+	for (int i = batch->start; i < batch->start + batch->count; i += 3)
+	{
+		const float *p = map.vertices.data() + i * 8;
+		double x = p[0], y = p[1], bx = p[8] - x, by = p[9] - y, cx = p[16] - x, cy = p[17] - y;
+		double det = bx * cy - by * cx;
+		if (!det)
+			continue;
+		double u = ((12 - x) * cy - (12 - y) * cx) / det;
+		double v = ((12 - y) * bx - (12 - x) * by) / det;
+		if (u >= -1e-6 && v >= -1e-6 && u + v <= 1.000001)
+			top = std::max(top, p[2] * (1 - u - v) + p[10] * u + p[18] * v);
+	}
+	return top;
+}
 struct Flash
 {
 	double start, life;
@@ -244,12 +285,14 @@ struct FxEvent
 	V from, to;
 	const Cue *cue;
 	int actor;
+	size_t light;
 };
 } // namespace
 
 struct GroundFx::Timeline
 {
 	double duration = 0;
+	size_t suitCount = 0;
 	std::vector<Actor> actors;
 	std::vector<FxEvent> events;
 	std::vector<Particle> particles;
@@ -306,7 +349,7 @@ struct FxStage
 		std::stable_sort(nearby.begin(), nearby.end(), [](auto a, auto b)
 		                 { return hash(a.x * 97 + a.y, 1) < hash(b.x * 97 + b.y, 1); });
 		for (size_t i = 0; i < std::min<size_t>(4, nearby.size()); i++)
-			scene.actors.push_back({point(nearby[i]), {}});
+			scene.actors.push_back({point(nearby[i]), {}, {}});
 		for (int i = 0; i < 400 && targets.size() < 40; i++)
 		{
 			auto c = pick();
@@ -339,9 +382,9 @@ struct FxStage
 	void remove(int i, double time, bool collapse)
 	{
 		auto &part = grid.parts[i];
-		part.removed = true;
 		if (collapse)
 			time += .25 + .05 * part.floor + rng() * .25;
+		part.until = time;
 		scene.removals.push_back({time, i});
 		int count = collapse ? 3 + int(rng() * 3) : 4 + int(rng() * 4);
 		for (int j = 0; j < count; j++)
@@ -490,7 +533,7 @@ struct FxStage
 		for (size_t i = 0; i < grid.parts.size(); i++)
 		{
 			auto &part = grid.parts[i];
-			if (part.removed)
+			if (part.removed())
 				continue;
 			double d = distance3(part.center - p);
 			if (d < r)
@@ -500,8 +543,43 @@ struct FxStage
 		for (int key : grid.order)
 			if (now[key] > std::max(5, grid.baseline[key]))
 				for (int i : grid.cells[key])
-					if (!grid.parts[i].removed)
+					if (!grid.parts[i].removed())
 						remove(i, t, true);
+	}
+	void stageFalls(Actor &actor)
+	{
+		auto c = cell(actor.at);
+		const auto &tile = grid.cells[grid.key(c)];
+		auto floor =
+		    std::find_if(tile.begin(), tile.end(), [&](int i) { return grid.parts[i].kind == 0; });
+		if (floor == tile.end() || !grid.parts[*floor].removed())
+			return;
+		double start = grid.parts[*floor].until, feet = actor.at.z - 9;
+		std::vector<std::pair<double, double>> supports{
+		    {0, std::numeric_limits<double>::infinity()}};
+		for (--c.z; c.z >= 0; --c.z)
+			for (int i : grid.cells[grid.key(c)])
+			{
+				auto &part = grid.parts[i];
+				if (part.kind != 0 && part.kind != 3)
+					continue;
+				double z = 20 * c.z + (part.kind == 0 ? 2 : featureTop(map, i));
+				if (z > 0)
+					supports.emplace_back(z >= feet - 3 ? feet : z, part.until);
+			}
+		std::sort(supports.rbegin(), supports.rend());
+		for (auto [height, until] : supports)
+		{
+			// A surface that disappears before contact cannot stop or restart the fall.
+			if (until <= start + sqrt((feet - height) / 210))
+				continue;
+			if (height < feet)
+				actor.falls.push_back({start, feet, height});
+			if (!std::isfinite(until))
+				break;
+			feet = height;
+			start = until;
+		}
 	}
 	void run(int level)
 	{
@@ -551,7 +629,8 @@ struct FxStage
 				double finish = start + (lob         ? 1.1
 				                         : cue.speed ? distance3(hit.point - from) / cue.speed
 				                                     : .02);
-				scene.events.push_back({start, finish, from, hit.point, &cue, who});
+				scene.events.push_back(
+				    {start, finish, from, hit.point, &cue, who, scene.lights.size()});
 				scene.lights.push_back(
 				    {start, .09, from, cue.color, cue.kind == Kind::bullet ? 1.4 : 2.});
 				impact(cue, hit, finish);
@@ -559,6 +638,14 @@ struct FxStage
 			time += cue.count * cue.gap + (cue.radius > 40 ? 2.2 : 1.1);
 		}
 		scene.duration = time + 4;
+		// Stage once after all removals. Seeking must not change the scripted impacts.
+		for (auto &actor : scene.actors)
+			stageFalls(actor);
+		for (auto &event : scene.events)
+		{
+			event.from.z = scene.actors[event.actor].eye(event.start).z;
+			scene.lights[event.light].at = event.from;
+		}
 		std::stable_sort(scene.removals.begin(), scene.removals.end(),
 		                 [](auto &a, auto &b) { return a.first < b.first; });
 		std::stable_sort(scene.particles.begin(), scene.particles.end(),
@@ -570,6 +657,7 @@ struct FxStage
 sp<const GroundFx::Timeline> GroundFx::stage(const GroundMesh &map, int level, uint32_t seed)
 {
 	auto scene = mksp<Timeline>();
+	scene->suitCount = map.suits.size();
 	FxStage{map, Grid(map), Random{seed}, *scene, {}}.run(level);
 	return scene;
 }
@@ -600,7 +688,7 @@ void box(GroundFx &fx, V at, Axes axes, V half, V color, double glow)
 	append(fx.boxes, color);
 	fx.boxes.push_back(glow);
 }
-void actorBoxes(GroundFx &fx, const Actor &actor, size_t index, double t, double recoil)
+void actorBoxes(GroundFx &fx, const Actor &actor, V eye, size_t index, double t, double recoil)
 {
 	const Pose *pose = actor.poses.empty() ? nullptr : &actor.poses.front();
 	for (auto &p : actor.poses)
@@ -611,10 +699,10 @@ void actorBoxes(GroundFx &fx, const Actor &actor, size_t index, double t, double
 		if (t <= p.end)
 			break;
 	}
-	V dir = pose ? pose->target - actor.at : V{24, 0, 0};
+	V dir = pose ? pose->target - eye : V{24, 0, 0};
 	double yaw = atan2(dir.y, dir.x);
 	V x{cos(yaw), sin(yaw), 0}, y{-sin(yaw), cos(yaw), 0};
-	V feet{actor.at.x, actor.at.y, (floor(actor.at.z / 20) * 20 + 2) * rise};
+	V feet{eye.x, eye.y, (eye.z - 9) * rise};
 	auto place = [&](const std::vector<Block> &parts, V origin, double pitch)
 	{
 		V z{0, 0, 1};
@@ -627,7 +715,16 @@ void actorBoxes(GroundFx &fx, const Actor &actor, size_t index, double t, double
 			box(fx, center / V{1, 1, rise}, axes, b.half, b.color, b.glow);
 		}
 	};
-	place(figures[(index + 1) % std::size(figures)], feet, 0);
+	if (fx.suits.empty())
+		place(figures[(index + 1) % std::size(figures)], feet, 0);
+	else
+	{
+		auto &instances = fx.suits[index % fx.suits.size()];
+		append(instances, feet / V{1, 1, rise});
+		append(instances, x);
+		append(instances, y);
+		append(instances, {0, 0, 1});
+	}
 	place((pose ? *pose->cue : cues[0]).prop,
 	      feet + x * (3.5 - 1.6 * recoil) + y * 1.2 + V{0, 0, 14.5},
 	      atan2(dir.z * rise, std::hypot(dir.x, dir.y)));
@@ -643,9 +740,8 @@ GroundFx GroundFx::sample(const Timeline &scene, double t, const GroundCamera &c
 			break;
 		out.removed.push_back(id);
 	}
-	auto visible = [&](V p) {
-		return p.z <= camera.level * 20 + 6 && (!camera.solo || p.z >= (camera.level - 1) * 20 - 1);
-	};
+	auto visible = [&](V p)
+	{ return p.z < camera.level * 20 && (!camera.solo || p.z >= (camera.level - 1) * 20); };
 	std::vector<float> additive;
 	auto sprite = [&](V at, double size, V color, double alpha, Shape shape, double seed)
 	{
@@ -705,7 +801,7 @@ GroundFx GroundFx::sample(const Timeline &scene, double t, const GroundCamera &c
 		double age = t - s.start, after = t - s.end;
 		if (age >= 0 && age < .12)
 			recoil[s.actor] = 1 - age / .12;
-		if (after >= 0 && after < .6)
+		if (after >= 0 && after < .6 && visible(s.to))
 			shake = std::max(shake, s.cue->radius / 80 * (1 - after / .6));
 		if (age < -.001 || t > s.end + .25)
 			continue;
@@ -716,7 +812,7 @@ GroundFx GroundFx::sample(const Timeline &scene, double t, const GroundCamera &c
 			       s.start * 31);
 		if (after > 0)
 		{
-			if (kind == Kind::laser && after < .18)
+			if (kind == Kind::laser && after < .18 && visible(s.from))
 				beam(s.from, s.to, 2.5 * (1 - after / .18), c, 1, 1);
 			continue;
 		}
@@ -799,9 +895,10 @@ GroundFx GroundFx::sample(const Timeline &scene, double t, const GroundCamera &c
 			box(out, at, rotation(b.spin * a), b.size, b.color, std::max(0., 1 - age * 1.2) * .5);
 	}
 	out.debrisCount = out.boxes.size() / 16;
+	out.suits.resize(scene.suitCount);
 	for (size_t i = 0; i < scene.actors.size(); i++)
-		if (visible(scene.actors[i].at))
-			actorBoxes(out, scene.actors[i], i, t, recoil[i]);
+		if (auto eye = scene.actors[i].eye(t); visible(eye))
+			actorBoxes(out, scene.actors[i], eye, i, t, recoil[i]);
 	for (auto l : scene.lights)
 	{
 		double age = t - l.start;
@@ -822,7 +919,7 @@ GroundFx GroundFx::sample(const Timeline &scene, double t, const GroundCamera &c
 		append(out.tints, l.color);
 	}
 	for (auto &m : scene.marks)
-		if (t >= m.start)
+		if (t >= m.start && visible(m.at))
 		{
 			append(out.scorch, m.at);
 			out.scorch.push_back(m.radius);

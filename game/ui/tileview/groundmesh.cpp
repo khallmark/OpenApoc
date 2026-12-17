@@ -67,6 +67,15 @@ GroundMesh GroundMesh::decode(const std::vector<uint8_t> &data, size_t layout)
 	std::istringstream json(std::string(data.begin() + end, data.end()));
 	boost::property_tree::ptree metadata;
 	boost::property_tree::read_json(json, metadata);
+	map.tileset = metadata.get<std::string>("set.id", "");
+	if (auto rotor = metadata.get_child_optional("rotor"); rotor && !rotor->empty())
+	{
+		map.rotorStart = rotor->get<int>("start");
+		map.rotorCount = rotor->get<int>("count");
+		if (map.rotorStart < 0 || map.rotorCount < 0 || map.rotorCount % 3 ||
+		    size_t(map.rotorStart) + map.rotorCount > length / 8)
+			throw std::runtime_error("Invalid lift rotor");
+	}
 	size_t index = 0;
 	for (auto &view : metadata.get_child("views"))
 	{

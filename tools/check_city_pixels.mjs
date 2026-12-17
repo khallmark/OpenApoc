@@ -134,14 +134,14 @@ async function cityFrames(number) {
  return {name:flight?'Flight':`CITYMAP${number}`,cases,frames,cameras,width,height,header:[count,published?+!!picture:lots.length],model};
 }
 
-const selection=maps.length ? ground ? maps : maps.map(Number) : ground ? [1,2,8,32,35,'02/13/1','06/01/3','06/03/2','06/11/2','36/02/3'] : published && html.includes('function makeFleet(') ? [0,1,2,3,4,5] : [1,2,3,4,5];
+const selection=maps.length ? ground ? maps : maps.map(Number) : ground ? [1,2,8,32,35,'02/13/1','06/01/3','06/03/2','06/11/2','15/01/2','15/03/2','36/02/3'] : published && html.includes('function makeFleet(') ? [0,1,2,3,4,5] : [1,2,3,4,5];
 for(const number of selection) {
- const {name,cases,frames,cameras,width,height,header,model}=ground ?
+ const {name,cases,frames,cameras,width,height,header,model,desktop}=ground ?
   await groundFrames(dirname(htmlPath),number,launch) : await cityFrames(number);
  const bytes=width*height*4;
  const input=Buffer.concat([new Uint32Array([...header,cases.length,width,height]),...model,
   new Float64Array(cameras)].map(a=>Buffer.from(a.buffer,a.byteOffset,a.byteLength)));
- const output=nativeFrames(chrome,executable,[ground?'--render-ground':'--render-js'],input,bytes*cases.length);
+ const output=nativeFrames(chrome,executable,[desktop?'--render-ground-desktop':ground?'--render-ground':'--render-js'],input,bytes*cases.length);
  for(const [i,reference] of frames.entries()){
   const actual=output.subarray(i*bytes,(i+1)*bytes);
   let wrong=0,total=0,peak=0;

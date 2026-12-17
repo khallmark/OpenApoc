@@ -29,13 +29,14 @@ struct Character : private ExplorerGL
 	std::string reference;
 	boost::property_tree::ptree catalog;
 	std::vector<int> ids;
-	Vec2<double> extent;
+	Vec2<double> extent, spriteExtent;
 	int cell = 0, frames = 0, duration = 0, nearest = 0;
 	double scale = 0;
 	bool portrait = false;
 	double portraitYaw = 0;
 	Vec2<double> artOffset{};
 	explicit Character(std::string root);
+	static std::string artwork(const std::string &key);
 	void load(const std::string &key, const std::string &pose, const std::string &surface);
 	void render(const CharacterView &view, Vec2<int> size, Colour *pixels);
 

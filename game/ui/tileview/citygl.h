@@ -44,7 +44,8 @@ class CityGL
 	bool render(const CityMesh &mesh, const CityCamera &camera, Vec2<int> size,
 	            const std::vector<Colour> &palette, Colour *pixels, Settings settings);
 #ifdef CITY_FLIGHT
-	bool renderCraft(int model, int facing, Vec2<int> size, Colour *pixels);
+	bool renderCraft(int model, int facing, double bank, double pitch, Vec2<int> size,
+	                 Colour *pixels);
 #endif
 };
 } // namespace OpenApoc

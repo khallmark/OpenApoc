@@ -1,6 +1,6 @@
 # Check native city, flight, Ground and character pixels against WebGL
 
-Use the same trusted [JS checkout](https://github.com/khallmark/xcomapoc-3d-map)
+Use the same trusted [JS checkout](../../tools/city-explorer)
 for the reference pages and the native shaders. The public city (MPD3) uses
 quantized day and dusk colors. Compare it separately from the private
 sprite/voxel reconstruction. Neither the game nor the preview runs JavaScript.
@@ -16,7 +16,7 @@ cockpits. Use Node 24 and Chrome for Testing
 libraries intact. From the OpenApoc root:
 
 ```sh
-viewer=/absolute/path/to/xcomapoc-3d-map
+viewer="$PWD/tools/city-explorer"
 cmake -S . -B build -DENABLE_TESTS=ON -DEXTRACT_DATA=OFF \
   -DCITY_RENDERER_JS="$viewer/renderer.js"
 npm install --prefix build/pixel-check puppeteer-core@24.16.2
@@ -46,6 +46,11 @@ scenes (GND1) and full RGBA scenes (GND2) exercise Model, Mesh and cutaway.
 GND2 also exercises Sprites and Compare. Additional layouts cover Office and
 Church details. With the animated lift shaders, both formats check Police
 Station 13 at fixed times, including a close-up with and without wall seams.
+The Luxury Apartments checks (`15/01/2` and `15/03/2`) use the desktop
+preview's 1536 shadow map, 14 reflection steps and up to four samples per
+pixel. They include the glass canopy and courtyard at 700 ms. The dome
+sequence turns from 175° to 355°, checks a non-overlapping view at 130° and
+returns to 175°. Other Ground checks use the lower-cost touch profile.
 Set `CITY_CAPTURE_DIR` to an existing
 absolute directory to save paired, top-down RGBA8 buffers.
 
@@ -89,15 +94,42 @@ demo, B replays, Home resets, and the brackets change the seed. Drag the clock
 to seek. Changing layout clears the scene. These events only affect the
 preview, never the game's simulation or the mod's object replacements.
 
-For the `08d084e` Ground reference use the `ground-v2` Police Station
-`full-02.bin` (SHA-256 `f8db7874448c2856a1373f294900a78f08934df368d1c7cd37d37845576ab926`).
-The check compares removal IDs and effect counts for three seeds, then reads
-back the full 1280 × 610 canvas at seven times and after a backwards seek:
+Use the scenes baked from the same revision as the shaders. The Ground check
+compares removal IDs and effect counts, then compares raw frames at the touch
+profile's 1024 shadow resolution. Police Station exercises a wall hit, a
+two-floor lift, damage and rewinds at 768 × 432. Construction checks switching
+floors at the same time at 512 × 360 and 384 × 270. The camera stays fixed;
+the checks exclude shake, storms, the CSS backdrop and HUD.
 
 ```sh
 node tools/check_ground_fx.mjs "$viewer/ground" "$site/ground/full-02.bin" \
   build/bin/OpenApoc_Explorer "$CITY_CHROME_HEADLESS_SHELL"
+node tools/check_ground_fx.mjs "$viewer/ground" "$site/ground/full-27.bin" \
+  build/bin/OpenApoc_Explorer "$CITY_CHROME_HEADLESS_SHELL"
 ```
+
+Use `full-15.bin` for the street-level squad under the apartment canopies.
+The check changes floors and rewinds with the ambient clock fixed at 700 ms.
+Build against the paired renderer and effects from #106 for depth-tested
+actors and far-to-near domes. The shader baker detects the draw contract;
+older viewer checkouts retain their original order. The sort changes only
+the glass draw list, not map slots or the scripted replay.
+
+With the actor support revision (#104), also run the command with `full-19.bin`
+and `full-53.bin`. The first follows three actors off the walkway. The second
+checks an actor whose floor disappears before the support underneath it.
+Both check lower-floor visibility and rewind with a separate ambient clock:
+2000 ms at Sewage Works and paused at the crash site. The roof map includes
+hidden floors and changes on damage or rewind, never just because the camera
+cuts a floor away.
+
+For revisions that export `armourMesh` from `ground/effects.js`, run
+`node tools/bake_ground_armour.mjs "$viewer" "$site/ground/armour.bin"` first
+to enable the three planted suit meshes in the preview and the check. The
+Police check then adds a walls-off squad close-up. Without this local file both
+use the reduced figures. Append an existing output directory to either check
+to save top-down RGBA8 pairs. Compare these directly: PNG export unpremultiplies
+partially transparent pixels and can clip additive light.
 
 Ground and slow city views (over 80 ms per frame) use a point-sampled motion
 pass on the CPU. Releasing a drag or pausing for 55 ms requests a full GLES

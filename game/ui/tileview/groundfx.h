@@ -19,6 +19,7 @@ struct GroundFx
 	static double duration(const Timeline &scene);
 
 	std::vector<uint32_t> removed;
+	std::vector<std::vector<float>> suits;
 	std::vector<float> boxes, sprites, beams, lights, tints, scorch, burn;
 	Vec2<double> shake{};
 	size_t debrisCount = 0;

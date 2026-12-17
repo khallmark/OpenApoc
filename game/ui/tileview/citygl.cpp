@@ -595,7 +595,8 @@ struct CityGL::State : ExplorerGL
 };
 
 #ifdef CITY_FLIGHT
-bool CityGL::renderCraft(int model, int facing, Vec2<int> size, Colour *pixels)
+bool CityGL::renderCraft(int model, int facing, double bank, double pitch, Vec2<int> size,
+                         Colour *pixels)
 {
 	RestoreContext restore;
 	if (!state)
@@ -610,7 +611,7 @@ bool CityGL::renderCraft(int model, int facing, Vec2<int> size, Colour *pixels)
 	view.window = size;
 	view.camera.center = {0, 0, 0};
 	view.camera.scale = sqrt(2.);
-	view.actors.at(model) = {{0, 0, 0}, facing * pi / 4 + pi / 2};
+	view.actors.at(model) = {{0, 0, 0}, facing * pi / 4 + pi / 2, bank, pitch};
 	s.patrol(view, false, model);
 	return s.read(pixels);
 }

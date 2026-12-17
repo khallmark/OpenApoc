@@ -43,11 +43,13 @@ void vec(GLuint program, const char *name, const glm::vec3 &v)
 // equal 11.5-unit links to reach it, bending only the returning leg higher.
 struct Gait
 {
-	double phase, swing, step, sway, drop, reach;
+	double phase, swing, step, sway, drop, progress;
+	bool suited;
 	const std::string &key;
 	Gait(double phase, double swing, const std::string &key)
 	    : phase(phase), swing(swing), step(sin(phase) * swing), sway(cos(phase)),
-	      drop(23 * cos(step) - .32), reach(23 * sin(step)), key(key)
+	      drop(23 * cos(step) - .32), progress(2 * asin(sin(phase)) / acos(-1.)),
+	      suited(key == "xcom2" || key == "xcom3" || key == "xcom4"), key(key)
 	{
 	}
 	// The four legs use the same joints as a biped's arms and legs.
@@ -72,15 +74,140 @@ struct Gait
 			return {.26 - side * step, -.16 * side, side * (.29 - .31 * swing * sway)};
 		return glm::dvec3(0);
 	}
+	glm::dvec3 walker(const std::string &name, glm::dvec3 &position) const
+	{
+		if (name == "Hips")
+		{
+			double link = key == "psi" ? 6 : key == "spitr" ? 11 : 7;
+			position.x = .76 * swing * sway;
+			position.y += 2 * link * (cos(step) - 1);
+		}
+		if (name == "Chest")
+			return {0, .24 * step, 0};
+		if (name == "Head")
+			return {key == "popper" ? .17 + .17 * step : .06 * step, -.4 * step, 0};
+		if (name == "Mandible")
+			return {-swing * (.45 + .38 * sin(2 * phase)), 0, 0};
+		double side = name.front() == 'L' ? 1 : -1;
+		double bend = std::max(0., side * sway) * swing;
+		auto part = name.substr(name.find(' ') + 1);
+		if (part == "hip")
+			return {-side * step - .53 * bend, 0, side * .06};
+		if (part == "knee")
+			return {1.08 * bend, 0, 0};
+		if (part == "ankle")
+			return {side * step - .36 * bend, side * .17, 0};
+		if (part == "shoulder")
+			return {side * step * .61, 0, side * (key == "mega" ? .06 : key == "psi" ? .94 : .24)};
+		if (part == "elbow")
+			return {-.22 - .3 * bend, 0, 0};
+		return glm::dvec3(0);
+	}
+
+	glm::dvec3 overspawn(const std::string &name, glm::dvec3 &position) const
+	{
+		double amplitude = swing / .28;
+		if (name == "Hips")
+			position.y += .32 * amplitude * cos(2 * phase);
+		if (name == "Chest")
+			return {0, .09 * amplitude * sin(phase), 0};
+		if (name == "Head")
+			return {-.1 - .14 * amplitude * sway, 0, 0};
+		double side = name == "Sensory stalk" ? glm::sign(position.x)
+		              : name.front() == 'L'   ? 1
+		                                      : -1;
+		double wave = side * amplitude * sin(phase), lift = std::max(0., side * sway) * swing;
+		if (name == "Sensory stalk")
+			return {0, 0, side * (-.14 + .09 * wave)};
+		auto part = name.substr(name.find(' ') + 1);
+		if (part == "shoulder")
+			return {1.1 + .46 * wave, 0, 0};
+		if (part == "elbow")
+			return {0, 0, side * (.32 + .22 * wave)};
+		if (part == "wrist")
+			return {.25 * wave, 0, 0};
+		if (part == "hip")
+			return {-side * step - lift, 0, 0};
+		if (part == "knee")
+			return {2 * lift, 0, 0};
+		if (part == "ankle")
+			return {side * step - lift, 0, 0};
+		return glm::dvec3(0);
+	}
+
+	glm::dvec3 nursery(const std::string &name, glm::dvec3 &scale) const
+	{
+		if (name == "Sac")
+			scale.y = 1 + .15 * step;
+		if (name.compare(0, 5, "Stem ") == 0)
+		{
+			int i = std::stoi(name.substr(5));
+			double side = key.back() == '2' ? -1 : 1;
+			return {(key.front() == 'm' ? -.27 : -.09) + .1 * swing * sin(phase - .51 * i), 0,
+			        side * (.041 + .08 * swing * cos(phase - .42 * i))};
+		}
+		if (name.compare(0, 5, "Claw ") == 0)
+		{
+			int side = std::stoi(name.substr(5));
+			return {0, 0, side * (.51 + .55 * swing * sin(phase + (side > 0)))};
+		}
+		return glm::dvec3(0);
+	}
+
+	glm::dvec3 queen(const std::string &name) const
+	{
+		if (name == "Crown")
+			return {0, .16 * step, 0};
+		if (name.compare(0, 8, "Tendril ") != 0)
+			return glm::dvec3(0);
+		int chain = std::stoi(name.substr(8)), link = std::stoi(name.substr(name.find(':') + 1));
+		double angle = chain * acos(-1.) / 3, wave = phase - link * .57 + chain;
+		double spread = link == 0 ? .53 : link > 3 ? -.22 : .01;
+		return {-sin(angle) * spread + .18 * swing * sin(wave),
+		        cos(angle) * spread + .26 * swing * cos(wave), 0};
+	}
+
 	Matrix pose(const std::string &name, glm::dvec3 position) const
 	{
-		glm::dvec3 r(0);
+		glm::dvec3 r(0), scale(1);
 		bool alien = key == "skel";
 		double lean = (alien ? .14 : 0) + .11 * swing;
 		if (key == "bsk")
 			r = scuttle(name, position);
+		else if (key == "over")
+			r = overspawn(name, position);
+		else if (key == "mega" || key == "psi" || key == "popper" || key == "spitr")
+			r = walker(name, position);
+		else if (key == "multi" || key == "hypr")
+		{
+			if (name == "Crown")
+				position.x = 3 * step;
+			if (name == "Mandible")
+				r.x = -.25 * swing * (1 + sin(phase));
+			if (name.compare(0, 8, "Segment ") == 0)
+			{
+				int i = std::stoi(name.substr(8));
+				r.x = .1 * swing * cos(phase - i * .64);
+				r.y = swing * (key == "multi" ? .19 : .32) * sin(phase - i * .71);
+				scale.z = 1 + .042 * swing * cos(phase - i * .74);
+			}
+		}
+		else if (key == "micro")
+		{
+			if (name.compare(0, 5, "Lobe ") == 0)
+			{
+				int i = std::stoi(name.substr(5));
+				r.y = i * acos(-1.) / 9;
+				scale.z = 1 + (.09 + .24 * swing) * sin(phase + i * 2.11);
+				r.x = .08 * swing * cos(phase + i);
+			}
+		}
+		else if (key == "queen")
+			r = queen(name);
+		else if (key.compare(0, 5, "chrys") == 0 || key.compare(0, 5, "mwegg") == 0)
+			r = nursery(name, scale);
 		else if (name == "Hips")
-			position = {.58 * swing * sway, drop - 24, 0};
+			position = {suited ? 0 : .58 * swing * sway, drop - 24, 0};
 		else if (name == "Chest")
 			r = {lean, .32 * step, -.06 * swing * sway};
 		else if (name == "Head")
@@ -90,6 +217,10 @@ struct Gait
 			double side = name.front() == 'L' ? 1 : -1;
 			auto part = name.substr(sep + 1);
 			double lift = pow(std::max(0., side * sway), 2) * swing, down = drop - 7 * lift;
+			// Armoured boots travel at constant speed in stance and arc back on the lift.
+			double reach =
+			    suited ? 20 * sin(swing) * progress * (lift > 0 ? 2 - progress * progress : 1)
+			           : 23 * sin(step);
 			double bend = acos(std::min(1., hypot(reach, down) / 23)),
 			       hip = -atan2(side * reach, down) - bend;
 			if (part == "hip")
@@ -111,7 +242,7 @@ struct Gait
 		auto m = glm::translate(Matrix(1), position);
 		for (int i = 0; i < 3; i++)
 			m = glm::rotate(m, r[i], glm::dmat3(1)[i]);
-		return m;
+		return glm::scale(m, scale);
 	}
 };
 } // namespace
@@ -129,8 +260,8 @@ struct Character::Study : ExplorerGL
 	{
 		int first, count, bone, order;
 		Matrix local, world;
-		glm::vec3 color, specular;
-		float shine;
+		glm::vec3 color, specular, emissive{0};
+		float shine, equipment;
 		GLuint map;
 		glm::dvec3 center;
 		double depth;
@@ -256,8 +387,9 @@ struct Character::Study : ExplorerGL
 		mapped = material(shaders.get_child("mapped"), data);
 		clay = material(shaders.get_child("clay"), data);
 		wire = material(shaders.get_child("wire"), data);
-		paint(1, CharacterImage(root + key + "-paint.webp"));
-		CharacterImage atlas(root + key + "-turn.webp");
+		auto art = root + Character::artwork(key);
+		paint(1, CharacterImage(art + "-paint.webp"));
+		CharacterImage atlas(art + "-turn.webp");
 		occlusion(3, path + ".front", 1024, 1024);
 		occlusion(4, path + ".depths", atlas.width, atlas.height);
 		paint(2, std::move(atlas));
@@ -283,10 +415,13 @@ struct Character::Study : ExplorerGL
 			p.bone = m.get<int>("bone");
 			p.order = m.get<int>("order");
 			p.shine = m.get<float>("shine");
+			p.equipment = m.get<float>("equipment", 0);
 			p.local = array<Matrix>(m.get_child("local"));
 			p.center = array<glm::dvec3>(m.get_child("center"));
 			p.color = array<glm::vec3>(m.get_child("color"));
 			p.specular = array<glm::vec3>(m.get_child("specular"));
+			if (auto emissive = m.get_child_optional("emissive"))
+				p.emissive = array<glm::vec3>(*emissive);
 			parts.push_back(p);
 		}
 		faces.reserve(indexCount * 3);
@@ -358,10 +493,11 @@ color=z>=1.?vec4(1.):vec4(i/255.,g*(256./255.),b*(256./255.),a);})");
 		for (auto &b : bones)
 		{
 			auto local = portrait || b.name == "Mouth" ? b.portrait : gait.pose(b.name, b.origin);
-			// The hips move without rotating. Preserve their model scale, including
-			// the Anthropod's smaller skeleton, without scaling the walking offset.
+			// Keep the skeleton scale without inheriting the portrait's tilt or offset.
 			if (!portrait && b.parent < 0)
-				local = local * Matrix(glm::dmat3(b.portrait));
+				local = glm::scale(local, glm::dvec3(glm::length(b.portrait[0]),
+				                                     glm::length(b.portrait[1]),
+				                                     glm::length(b.portrait[2])));
 			joints.push_back(b.parent < 0 ? local : joints.at(b.parent) * local);
 		}
 		glBindFramebuffer(GL_FRAMEBUFFER, shadow);
@@ -416,7 +552,9 @@ color=z>=1.?vec4(1.):vec4(i/255.,g*(256./255.),b*(256./255.),a);})");
 					glBindTexture(GL_TEXTURE_2D, part.map);
 				vec(p, "diffuse", part.color);
 				vec(p, "specular", part.specular);
+				vec(p, "emissive", part.emissive);
 				glUniform1f(glGetUniformLocation(p, "shininess"), part.shine);
+				glUniform1f(glGetUniformLocation(p, "equipment"), part.equipment);
 			}
 			bool lines = view.mode == 2;
 			size_t start = lines ? indexCount + 2 * part.first : part.first;
@@ -438,6 +576,8 @@ void Character::loadStudy(const std::string &key, double swing)
 	artOffset = study->offset;
 	if (study->extent.x > 0)
 		extent = study->extent;
+	else
+		spriteExtent = extent;
 }
 void Character::drawStudy(const CharacterView &view, Vec2<int> size, const Matrix &camera,
                           const glm::mat4 &projection, Colour *pixels)

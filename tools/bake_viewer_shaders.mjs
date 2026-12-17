@@ -43,7 +43,24 @@ if (ground) {
             throw Error('Missing Ground FX surface hook');
         extra += `constexpr float fxCube[]={${cube}};\n`;
     }
+    if (shaders.compositeFragment) {
+        const lights = Function(
+            'window',
+            'globalThis',
+            'sceneFx',
+            declarations + '\nreturn profiles.map(name => rigs[name])',
+        )(window, window, sceneFx);
+        const rows = lights.map(
+            ({ sky, room, key, night, fog, haze, skyColor, bio = [0, 0, 0] }) =>
+                `{{${sky}},{${room}},{${key}},${night},{${fog}},{${haze}},{${skyColor}},{${bio}}}`,
+        );
+        extra += `#define GROUND_COMPOSITE\nconstexpr struct GroundRig {
+            float sky[3], room[3], key[3], night, fog[3], haze[2], skyColor[3], bio[3];
+        } groundRigs[]={${rows}};\n`;
+    }
     extra += `constexpr bool liftSeams=${/walls\s*\?\s*8\s*:\s*0/.test(source)};\n`;
+    extra += `constexpr bool sortCanopies=${source.includes('function canopyOrder(')};\n`;
+    extra += `constexpr bool opaqueBeforeGlass=${source.includes('fx.opaque(')};\n`;
 } else {
     const declarations = source.split(/^function link\s*\(|^const program\s*=/m)[0];
     const { vs, fs } = Function('window', declarations + '\nreturn {vs,fs}')(window);

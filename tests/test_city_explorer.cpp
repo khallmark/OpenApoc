@@ -370,12 +370,13 @@ static bool groundDestination()
 #endif
 
 int compareCityExplorer(bool frames);
-int compareGroundExplorer();
+int compareGroundExplorer(bool desktop);
 int main(int argc, char **argv)
 {
 #ifdef GROUND_GLES
-	if (argc == 2 && std::string(argv[1]) == "--render-ground")
-		return compareGroundExplorer();
+	if (argc == 2 && (std::string(argv[1]) == "--render-ground" ||
+	                  std::string(argv[1]) == "--render-ground-desktop"))
+		return compareGroundExplorer(std::string(argv[1]) == "--render-ground-desktop");
 #endif
 	if (argc == 2 &&
 	    (std::string(argv[1]) == "--compare-js" || std::string(argv[1]) == "--render-js"))

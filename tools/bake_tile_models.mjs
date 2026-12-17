@@ -1,7 +1,7 @@
 // Bake the viewer models at the engine's fixed isometric projection. Only the
 // build machine needs the trusted viewer source, private inputs and EGL.
 import {execFileSync} from 'node:child_process';
-import {readFileSync, writeFileSync} from 'node:fs';
+import {existsSync, readFileSync, writeFileSync} from 'node:fs';
 import {join, resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {gunzipSync} from 'node:zlib';
@@ -36,33 +36,61 @@ function store(key, sheet, stride, x, y, side, dx, dy) {
     offset+=rgba.length;
 }
 
-const fleet=run(['--fleet-sheet']);
 const names=['HOVERBIKE','VALKYRIE_INTERCEPTOR','HAWK_AIR_WARRIOR','ALIEN_SCOUT'];
-for (const [i,name] of names.entries()) for (let f=0; f<8; f++)
-    store(`VEHICLETYPE_${name}:${f}:`,fleet,128,0,128*(8*i+f),128,-64,-64);
-if (index.size!==32) throw Error('Incomplete vehicle sheet');
+// The five game states use the settled angles of CityFlight's turns and climbs.
+const attitudes=[['',0,0],['Left',.35,0],['Right',-.35,0],['Ascending',0,.24],['Descending',0,-.24]];
+const craft=[], commands=[];
+for (const [i,name] of names.entries()) for (let f=0; f<8; f++) {
+    for (const [pose,bank,pitch] of attitudes) {
+        commands.push(`${i} ${f} ${bank} ${pitch}\n`);
+        craft.push(`VEHICLETYPE_${name}:${f}:${pose}`);
+    }
+}
+const fleet=run(['--fleet-sheet'],commands.join(''));
+for (const [i,id] of craft.entries()) store(id,fleet,128,0,128*i,128,-64,-64);
+if (index.size!==craft.length) throw Error('Incomplete vehicle sheet');
 
 if (roster) {
     const models=JSON.parse(readFileSync(join(roster,'catalog.json')));
-    for (const {key,parts,poses} of models) {
+    for (const {key,parts,poses,clip,group} of models) {
+        if (group==='City') continue;
         // Multi-tile actors and alternate animations sharing the same packs
         // cannot be uniquely placed from the static one-cell descriptor.
         if (poses.Idle.size>48 || models.some(m=>m.key!==key && m.parts.join()===parts.join())) continue;
         const frames=[], jobs=[];
-        for (const pose of ['Idle','Kneeling','Prone']) {
-            if (!poses[pose]) continue;
-            const {extent,base,ids}=poses[pose];
-            for (const f of ids) {
-                const zoom=2*Math.max(...extent)/128;
-                jobs.push(`${key} ${pose} Neural ${45*f} 30 ${zoom} 0 0 128 128\n`);
-                frames.push([`BATTLEUNITIMAGEPACK_${parts.join('+')}:${f}:${pose}`,Math.round(base*Math.cos(Math.PI/6))]);
+        const path=join(roster,'rigs',key+'.json');
+        const rig=existsSync(path)?JSON.parse(readFileSync(path)):null;
+        if (rig && !Number.isFinite(rig.floor))
+            throw Error(`Rebuild ${key} with bake_character_studies.mjs to register its feet`);
+        // Match JS's square standing comparison at original sprite scale. Keep
+        // the same scale and ground contact even for a wider stride sheet.
+        const scale=rig?.extent?poses.Idle.size/Math.max(...rig.extent):1;
+        for (const pose of ['Idle','Kneeling','Prone','Cycle']) {
+            const walk=pose==='Cycle';
+            if (walk ? !poses.Stride || !clip || clip.pulse : !poses[pose]) continue;
+            const data=walk?poses.Idle:poses[pose];
+            const fitted=rig && (walk || pose==='Idle');
+            const surface=fitted?(walk?'Articulated':'Standing'):'Neural';
+            const extent=fitted ? rig.extent??(walk?[28,38]:data.extent) : walk?clip.extent:data.extent;
+            const zoom=2*Math.max(...extent)*(fitted?scale:1)/128;
+            const base=Math.round((fitted?rig.floor*scale:data.base)*Math.cos(Math.PI/6));
+            for (const [column,f] of data.ids.entries()) {
+                // assemble.py starts at south-east. The plugin ABI starts at north.
+                const facing=(f+3)%8;
+                const count=walk?(clip.facingLengths?.[column]??clip.length):1;
+                for (let step=0; step<count; ++step) {
+                    const state=walk?`Walk${count}.${step}`:pose;
+                    jobs.push(`${key} ${pose} ${surface} ${45*f} 30 ${zoom} ${step/count} 0 128 128\n`);
+                    frames.push([`BATTLEUNITIMAGEPACK_${parts.join('+')}:${facing}:${state}`,base]);
+                }
             }
         }
         const sheet=run(['--character-frames',roster],jobs.join(''));
+        if (sheet.length!==frames.length*128*128*4) throw Error(`Incomplete unit sheet: ${key}`);
         for (const [i,[id,base]] of frames.entries())
             store(id,sheet,128,0,i*128,128,-64,-64+20+base);
     }
-    console.log(index.size-32,'character poses and facings');
+    console.log(index.size-craft.length,'character poses and facings');
 }
 
 const {prepare}=await import(pathToFileURL(resolve(root,'ground/model.js')));
