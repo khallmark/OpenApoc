@@ -1,12 +1,14 @@
 // WebGL renderer
 // Project along the skyline sweep's sun direction onto z=0. Leave room at
-// the edges for shadows from the highest (160 unit) buildings.
+// the edges for shadows from the highest buildings and their rooftop trim.
 const sunlight=`
 uniform bool casting;
 uniform vec3 toSun;
 uniform float evening;
+uniform vec3 localShadow; // world origin and texture size, zero for city-wide
 vec3 lightSpace(vec3 point){
  vec2 ground=point.xy-point.z*toSun.xy;
+ if(localShadow.z>0.)return vec3((ground+48.*toSun.xy-localShadow.xy)/1024.,(168.-point.z)/192.);
  if(evening>=0.)return vec3((ground+8.+160.*max(toSun.xy,vec2(0.)))/(3216.+160.*abs(toSun.xy)),(168.-point.z)/192.);
  return vec3((ground+vec2(8.,88.))/3376.,(168.-point.z)/192.);
 }`;
@@ -225,6 +227,17 @@ vec3 relight(vec3 paint,vec3 n,vec2 coord,vec2 size,float receiver){
  vec3 p=lightSpace(vec3(world.xy,receiver));
  float visibility=${moving || window.touchGPU?'texture(sunDepth,p)':`.25*(textureOffset(sunDepth,p,ivec2(-1,0))+textureOffset(sunDepth,p,ivec2(1,0))+
                        textureOffset(sunDepth,p,ivec2(0,-1))+textureOffset(sunDepth,p,ivec2(0,1)))`};
+ // Sample along the longer pixel axis on steep receivers. Keep roof trim sharp.
+ if(localShadow.z>0.){
+  vec3 dx=dFdx(p),dy=dFdy(p);
+  vec3 axis=dot(dx.xy,dx.xy)>dot(dy.xy,dy.xy)?dx:dy;
+  float width=length(axis.xy)*localShadow.z;
+  if(abs(n.z)<.999 && width>.55){
+   vec3 offset=axis*.36;
+   float sides=texture(sunDepth,p-offset)+texture(sunDepth,p+offset);
+   visibility=mix(visibility,(visibility+sides)/3.,smoothstep(.55,1.,width));
+  }
+ }
  float glass=smoothstep(.14,.43,paint.b-paint.r)*smoothstep(.26,.64,paint.b);
  float leaf=smoothstep(.015,.12,paint.g-max(paint.r,paint.b));
  float road=step(.96,n.z)*(1.-smoothstep(20.,25.,world.z))*(1.-leaf);
@@ -482,6 +495,11 @@ function link(vertex,fragment){
 const provoking=gl.getExtension('WEBGL_provoking_vertex');
 if(provoking)provoking.provokingVertexWEBGL(provoking.FIRST_VERTEX_CONVENTION_WEBGL);
 const program=link(vs,fs(false)),travelProgram=link(vs,fs(true)),movingProgram=link(vs,movingFS);
+// Keep material shading out of the depth pass, including on tile renderers.
+const depthProgram=link(vs,`#version 300 es
+void main(){}`);
+gl.useProgram(depthProgram);
+gl.uniform1i(gl.getUniformLocation(depthProgram,'casting'),1);
 gl.useProgram(travelProgram);
 for(const [name,unit] of Object.entries({sunDepth:2,materials:5,voxels:6,street:7,bounce:9}))
  gl.uniform1i(gl.getUniformLocation(travelProgram,name),unit);
@@ -571,7 +589,7 @@ if(sharedShapes){
  window.uploadRows(gl,2048,rows,gl.RGBA,gl.FLOAT,data);
  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
- for(const p of [movingProgram,travelProgram,program]){
+ for(const p of [depthProgram,movingProgram,travelProgram,program]){
   gl.useProgram(p);
   gl.uniform1i(gl.getUniformLocation(p,'models'),4);
   gl.uniform1i(gl.getUniformLocation(p,'sharedShapes'),1);
@@ -637,19 +655,29 @@ function createSun(){
  if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('Cannot create the sun shadow map.');
  gl.bindTexture(gl.TEXTURE_2D,null);gl.uniform1i(uniform('sunDepth'),2);
  gl.bindFramebuffer(gl.FRAMEBUFFER,null);
- let last,box,damage;
+ // The depth projection clips at 168. Some rooftop details exceed the 160-unit skyline.
+ const ceiling=168,span=1024;
+ let last,box,damage,wasLocal;
  return (hour,collapseStep)=>{
  const corners=[];
  if(flying)corners.push([X-880,Y-880],[X+880,Y+880]);
- else for(const x of [-.5,.5])for(const y of [-.5,.5])for(const z of [0,160])corners.push(plane(x*innerWidth,y*innerHeight,z));
+ else for(const x of [-.5,.5])for(const y of [-.5,.5])for(const z of [0,ceiling])corners.push(plane(x*innerWidth,y*innerHeight,z));
  const xs=corners.map(p=>p[0]),ys=corners.map(p=>p[1]);
- if(last===hour && damage===collapseStep && corners.every(([x,y])=>x>=box.left&&x<=box.right&&y>=box.top&&y<=box.bottom))return;
+ const left=Math.min(...xs)-100,right=Math.max(...xs)+100,top=Math.min(...ys)-100,bottom=Math.max(...ys)+100;
+ // Fit the cached region at every sun angle, with room for snapping and filtering.
+ const local=hour!==null && right-left+ceiling*2.1<span-4 && bottom-top+ceiling*.53<span-4;
+ if(last===hour && wasLocal===local && damage===collapseStep && corners.every(([x,y])=>x>=box.left&&x<=box.right&&y>=box.top&&y<=box.bottom))return;
+ wasLocal=local;
  last=hour;damage=collapseStep;
- box={left:Math.min(...xs)-100,right:Math.max(...xs)+100,top:Math.min(...ys)-100,bottom:Math.max(...ys)+100};
+ box={left,right,top,bottom};
  const t=hour===null?0:hour>19?1-(hour-19)*.43:clamp((hour-12)/5,-1,1);
  const sun=hour===null?[-1,.5,1]:[2.1*t,.37-.9*t*t,1];
- for(const p of [travelProgram,program]){
+ // Center the projected height range, snapping in the z=48 plane used by lightSpace.
+ const snap=(center,slope)=>Math.round((center-(ceiling/2-48)*slope-span/2)*size/span)*span/size;
+ const origin=local?[snap((left+right)/2,sun[0]),snap((top+bottom)/2,sun[1]),size]:[0,0,0];
+ for(const p of [travelProgram,program,depthProgram]){
   gl.useProgram(p);
+  gl.uniform3fv(gl.getUniformLocation(p,'localShadow'),origin);
   gl.uniform1f(gl.getUniformLocation(p,'night'),hour===null?0:clamp((hour-17)/2,0,1));
   gl.uniform3fv(gl.getUniformLocation(p,'toSun'),sun);
   gl.uniform1f(gl.getUniformLocation(p,'evening'),hour===null?-1:t*t);
@@ -658,21 +686,23 @@ function createSun(){
  gl.bindFramebuffer(gl.FRAMEBUFFER,frame);
  gl.viewport(0,0,size,size);gl.clear(gl.DEPTH_BUFFER_BIT);
  gl.disable(gl.CULL_FACE);gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(1.25,6);
- gl.uniform1i(uniform('casting'),1);
+ activeProgram=depthProgram;
+ gl.uniform1i(uniform('style'),style);
  gl.drawElements(gl.TRIANGLES,rectangles.length/8*6,gl.UNSIGNED_INT,0);
  gl.bindVertexArray(detailVAO);gl.uniform1i(uniform('detail'),1);
  // Include offscreen casters up to the maximum projected building height.
  let first=-1,end;
  function flush(){if(first>=0)gl.drawArrays(gl.TRIANGLES,first,end-first);first=-1}
  for(const {x,y,radius,first:start,n} of instances){
-  const r=radius+4,dx=160*sun[0],dy=160*sun[1];
+  const r=radius+4,dx=ceiling*sun[0],dy=ceiling*sun[1];
   if(x+r<box.left+Math.min(dx,0)||x-r>box.right+Math.max(dx,0)||
      y+r<box.top+Math.min(dy,0)||y-r>box.bottom+Math.max(dy,0)){flush();continue}
   if(first<0)first=start;
   end=start+n;
  }
  flush();
- gl.bindVertexArray(null);gl.uniform1i(uniform('detail'),0);gl.uniform1i(uniform('casting'),0);
+ gl.bindVertexArray(null);gl.uniform1i(uniform('detail'),0);
+ activeProgram=program;gl.useProgram(program);
  gl.enable(gl.CULL_FACE);gl.disable(gl.POLYGON_OFFSET_FILL);
  gl.bindFramebuffer(gl.FRAMEBUFFER,null);
  gl.bindTexture(gl.TEXTURE_2D,depth);
