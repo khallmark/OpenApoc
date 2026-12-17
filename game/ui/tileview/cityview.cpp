@@ -75,6 +75,7 @@
 #include "game/ui/general/messagelogscreen.h"
 #include "game/ui/general/notificationscreen.h"
 #include "game/ui/general/videoscreen.h"
+#include "game/ui/tileview/cityexplorer.h"
 #include "game/ui/ufopaedia/ufopaediacategoryview.h"
 #include "game/ui/ufopaedia/ufopaediaview.h"
 #include "library/sp.h"
@@ -4284,6 +4285,15 @@ bool CityView::handleKeyDown(Event *e)
 					setSelectionState(CitySelectionState::Normal);
 				}
 				return true;
+			case SDLK_v:
+				if (state->current_city.id == "CITYMAP_HUMAN")
+				{
+					fw().stageQueueCommand(
+					    {StageCmd::Command::PUSH,
+					     mksp<CityExplorer>(*state, day_palette, twilight_palette)});
+					return true;
+				}
+				break;
 			case SDLK_TAB:
 				this->baseForm->findControlTyped<CheckBox>("BUTTON_TOGGLE_STRATMAP")
 				    ->setChecked(

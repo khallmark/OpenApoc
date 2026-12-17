@@ -1,0 +1,7 @@
+<?xml version="1.0"?>
+<openapoc_modinfo>
+  <name>Voxel city</name>
+  <id>org.openapoc.voxel</id>
+  <version>1</version>
+  <description>Native isometric models. Requires Game.TileRenderer=voxel.</description>
+</openapoc_modinfo>

@@ -22,6 +22,7 @@
 #include "game/state/shared/organisation.h"
 #include "game/state/tilemap/tileobject_scenery.h"
 #include "game/state/tilemap/tileobject_vehicle.h"
+#include "game/ui/tileview/tileplugin.h"
 #include <algorithm>
 
 namespace OpenApoc
@@ -354,6 +355,11 @@ void CityTileView::render()
 		case TileViewMode::Isometric:
 		{
 			r.setPalette(this->pal);
+			bool modeled = tilePlugin && !DEBUG_WALK_MODE_DISPLAY && DEBUG_ISOLATED_LAYER < 0 &&
+			               !DEBUG_SHOW_HILLS && !DEBUG_SHOW_ROADS && !DEBUG_SHOW_TUBES &&
+			               maxZDraw == map.size.z &&
+			               tilePlugin->city(state, dpySize,
+			                                tileToOffsetScreenCoords(Vec3<int>{20, 20, 1}), *pal);
 
 			// List of vehicles that require drawing of brackets
 			std::set<sp<Vehicle>> vehiclesToDrawBrackets;
@@ -400,6 +406,8 @@ void CityTileView::render()
 
 			for (int z = 0; z < maxZDraw; z++)
 			{
+				if (modeled)
+					tilePlugin->drawLayer(r, z);
 				for (unsigned int layer = 0; layer < map.getLayerCount(); layer++)
 				{
 					for (int y = minY; y < maxY; y++)
@@ -478,6 +486,10 @@ void CityTileView::render()
 									{
 										auto s = std::static_pointer_cast<TileObjectScenery>(obj)
 										             ->getOwner();
+										const auto &p = s->currentPosition;
+										if (modeled && p.x >= 20 && p.x < 120 && p.y >= 20 &&
+										    p.y < 120 && p.z >= 1 && p.z < 11)
+											continue;
 										if (DEBUG_WALK_MODE_DISPLAY)
 										{
 											switch (DEBUG_WALK_MODE_DISPLAY)
@@ -561,7 +573,7 @@ void CityTileView::render()
 										break;
 								}
 
-								obj->draw(r, *this, pos, this->viewMode, visible);
+								drawIsometric(r, *obj, pos, visible);
 								vehiclesDrawn +=
 								    obj->getType() == TileObject::Type::Vehicle ? 1 : 0;
 							}

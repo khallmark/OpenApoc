@@ -856,9 +856,8 @@ void BattleTileView::render()
 										break;
 								}
 								Vec2<float> pos = tileToOffsetScreenCoords(obj->getCenter());
-								obj->draw(r, *this, pos, this->viewMode,
-								          revealWholeMap || objectVisible, currentLevel, friendly,
-								          hostile);
+								drawIsometric(r, *obj, pos, revealWholeMap || objectVisible,
+								              currentLevel, friendly, hostile);
 								int faceShift = 0;
 								if (unitPsiAttacker)
 								{
@@ -1126,9 +1125,8 @@ void BattleTileView::render()
 								if (draw)
 								{
 									Vec2<float> pos = tileToOffsetScreenCoords(obj->getCenter());
-									obj->draw(r, *this, pos, this->viewMode,
-									          revealWholeMap || objectVisible, currentLevel,
-									          friendly, hostile);
+									drawIsometric(r, *obj, pos, revealWholeMap || objectVisible,
+									              currentLevel, friendly, hostile);
 									int faceShift = 0;
 									if (unitPsiAttacker)
 									{

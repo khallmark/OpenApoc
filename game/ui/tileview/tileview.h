@@ -17,6 +17,7 @@ namespace OpenApoc
 class TileMap;
 class Image;
 class Palette;
+class TilePlugin;
 
 class TileView : public Stage, public TileTransform
 {
@@ -64,6 +65,9 @@ class TileView : public Stage, public TileTransform
 	Vec3<int> selectedTilePosition;
 
 	bool debugHotkeyMode = false;
+	up<TilePlugin> tilePlugin;
+	void drawIsometric(Renderer &renderer, TileObject &object, Vec2<float> position, bool visible,
+	                   int level = 0, bool friendly = false, bool hostile = false);
 
   public:
 	int maxZDraw;

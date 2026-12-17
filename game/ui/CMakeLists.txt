@@ -4,6 +4,19 @@ PROJECT(OpenApoc_GameUI CXX C)
 set(THREADS_PREFER_PTHREAD_FLAG ON)
 find_package (Threads REQUIRED)
 
+set(CITY_MODEL_SOURCES
+	tileview/cityarchitecture.cpp
+	tileview/citydistricts.cpp
+	tileview/citybuildings.cpp
+	tileview/citymesh.cpp
+	tileview/citymodel.cpp
+	tileview/citymodules.cpp
+	tileview/cityplant.cpp
+	tileview/cityroads.cpp
+	tileview/citysurface.cpp
+	tileview/citytransit.cpp
+	tileview/cityvegetation.cpp)
+
 set (GAMEUI_SOURCE_FILES
 	base/aliencontainmentscreen.cpp
 	base/basescreen.cpp
@@ -67,8 +80,11 @@ set (GAMEUI_SOURCE_FILES
 
 	tileview/battletileview.cpp
 	tileview/battleview.cpp
+	${CITY_MODEL_SOURCES}
+	tileview/cityexplorer.cpp
 	tileview/citytileview.cpp
 	tileview/cityview.cpp
+	tileview/tileplugin.cpp
 	tileview/tileview.cpp
 
 	ufopaedia/ufopaediacategoryview.cpp
@@ -140,6 +156,10 @@ set (GAMEUI_HEADER_FILES
 
 	tileview/battletileview.h
 	tileview/battleview.h
+	tileview/cityexplorer.h
+	tileview/citymesh.h
+	tileview/citymodel.h
+	tileview/cityraster.h
 	tileview/citytileview.h
 	tileview/cityview.h
 	tileview/tileview.h
@@ -160,6 +180,71 @@ target_link_libraries(OpenApoc_GameUI PUBLIC OpenApoc_Library)
 target_link_libraries(OpenApoc_GameUI PUBLIC OpenApoc_Framework)
 target_link_libraries(OpenApoc_GameUI PUBLIC OpenApoc_GameState)
 target_link_libraries(OpenApoc_GameUI PUBLIC OpenApoc_Forms)
+set_source_files_properties(tileview/tileplugin.cpp PROPERTIES COMPILE_DEFINITIONS
+	"TILE_PLUGIN_SUFFIX=\"${CMAKE_SHARED_MODULE_SUFFIX}\"")
+
+if(NOT IOS)
+	set(voxel_dir "${CMAKE_BINARY_DIR}/mods/voxel")
+	add_library(OpenApoc_Voxel MODULE EXCLUDE_FROM_ALL tileview/voxel/plugin.cpp ${CITY_MODEL_SOURCES})
+	target_link_libraries(OpenApoc_Voxel PRIVATE OpenApoc_Library Threads::Threads)
+	set_target_properties(OpenApoc_Voxel PROPERTIES OUTPUT_NAME tiles PREFIX ""
+		LIBRARY_OUTPUT_DIRECTORY "${voxel_dir}")
+	configure_file(tileview/voxel/modinfo.xml "${voxel_dir}/modinfo.xml" COPYONLY)
+endif()
+
+# Build the optional city pass from the WebGL viewer's shader source. Keep the
+# CPU path available on platforms without EGL, including the Metal build.
+find_file(CITY_RENDERER_JS renderer.js PATHS "${CMAKE_SOURCE_DIR}/tools/city-explorer" NO_DEFAULT_PATH)
+if(CITY_RENDERER_JS)
+	find_package(OpenGL QUIET COMPONENTS EGL GLES3)
+	if(TARGET OpenGL::EGL AND TARGET OpenGL::GLES3)
+		set(city_shaders "${CMAKE_CURRENT_BINARY_DIR}/cityshaders.h")
+		add_custom_command(OUTPUT "${city_shaders}"
+			COMMAND ${CMAKE_COMMAND} "-DRENDERER=${CITY_RENDERER_JS}" "-DOUTPUT=${city_shaders}"
+				-P "${CMAKE_CURRENT_SOURCE_DIR}/tileview/cityshaders.cmake"
+			DEPENDS "${CITY_RENDERER_JS}" tileview/cityshaders.cmake VERBATIM)
+		target_sources(OpenApoc_GameUI PRIVATE tileview/citygl.cpp tileview/citybaked.cpp "${city_shaders}")
+		if(TARGET OpenApoc_Voxel)
+			find_package(SDL2 REQUIRED)
+			set(layers "${CMAKE_CURRENT_BINARY_DIR}/voxel/cityshaders.h")
+			add_custom_command(OUTPUT "${layers}"
+				COMMAND ${CMAKE_COMMAND} "-DRENDERER=${CITY_RENDERER_JS}" "-DOUTPUT=${layers}"
+					-DLAYERS=ON -P "${CMAKE_CURRENT_SOURCE_DIR}/tileview/cityshaders.cmake"
+				DEPENDS "${CITY_RENDERER_JS}" tileview/cityshaders.cmake VERBATIM)
+			target_sources(OpenApoc_Voxel PRIVATE tileview/citygl.cpp "${layers}")
+			target_include_directories(OpenApoc_Voxel PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/voxel" "${CMAKE_CURRENT_BINARY_DIR}")
+			target_compile_definitions(OpenApoc_Voxel PRIVATE CITY_GLES)
+			target_link_libraries(OpenApoc_Voxel PRIVATE OpenGL::GLES3 OpenGL::EGL SDL2::SDL2)
+		endif()
+		get_filename_component(city_dir "${CITY_RENDERER_JS}" DIRECTORY)
+		if(EXISTS "${city_dir}/craft.js")
+			find_program(CITY_NODE node REQUIRED)
+			set(fleet "${CMAKE_CURRENT_BINARY_DIR}/cityfleet.h")
+			set(controls "${CMAKE_CURRENT_BINARY_DIR}/citycontrols.h")
+			set(baker "${CMAKE_SOURCE_DIR}/tools/bake_city_fleet.mjs")
+			add_custom_command(OUTPUT "${fleet}" "${controls}"
+				COMMAND ${CITY_NODE} "${baker}" "${city_dir}" "${fleet}" "${controls}"
+				DEPENDS "${baker}" "${CITY_RENDERER_JS}" "${city_dir}/craft.js"
+					"${city_dir}/flight.js" "${city_dir}/explore.template" VERBATIM)
+			target_sources(OpenApoc_GameUI PRIVATE tileview/cityflight.cpp "${fleet}" "${controls}")
+			target_compile_definitions(OpenApoc_GameUI PUBLIC CITY_FLIGHT)
+		endif()
+		set(ground_js "${city_dir}/ground/renderer.js")
+		if(EXISTS "${ground_js}")
+			set(ground_shaders "${CMAKE_CURRENT_BINARY_DIR}/groundshaders.h")
+			add_custom_command(OUTPUT "${ground_shaders}"
+				COMMAND ${CMAKE_COMMAND} "-DRENDERER=${ground_js}" "-DOUTPUT=${ground_shaders}"
+					-DGROUND=ON -P "${CMAKE_CURRENT_SOURCE_DIR}/tileview/cityshaders.cmake"
+				DEPENDS "${ground_js}" tileview/cityshaders.cmake VERBATIM)
+			target_sources(OpenApoc_GameUI PRIVATE tileview/groundgl.cpp tileview/groundmesh.cpp
+				tileview/groundmotion.cpp "${ground_shaders}")
+			target_compile_definitions(OpenApoc_GameUI PUBLIC GROUND_GLES)
+		endif()
+		target_include_directories(OpenApoc_GameUI PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+		target_link_libraries(OpenApoc_GameUI PRIVATE OpenGL::GLES3 OpenGL::EGL)
+		target_compile_definitions(OpenApoc_GameUI PUBLIC CITY_GLES)
+	endif()
+endif()
 
 # version.h is used in the main menu, and that's generated in the bin dir
 target_include_directories(OpenApoc_GameUI PRIVATE ${CMAKE_BINARY_DIR})
