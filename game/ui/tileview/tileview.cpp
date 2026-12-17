@@ -7,6 +7,7 @@
 #include "framework/renderer.h"
 #include "framework/sound.h"
 #include "game/state/battle/battle.h"
+#include "game/ui/tileview/tileplugin.h"
 #include <algorithm>
 #include <cmath>
 #include <glm/glm.hpp>
@@ -26,9 +27,19 @@ TileView::TileView(TileMap &map, Vec3<int> isoTileSize, Vec2<int> stratTileSize,
       selectedTilePosition(0, 0, 0), maxZDraw(map.size.z), centerPos(0, 0, 0)
 {
 	LogInfo("dpySize: {0}", dpySize);
+	tilePlugin = TilePlugin::load();
 }
 
 TileView::~TileView() = default;
+
+void TileView::drawIsometric(Renderer &renderer, TileObject &object, Vec2<float> position,
+                             bool visible, int level, bool friendly, bool hostile)
+{
+	if (tilePlugin && visible && tilePlugin->drawObject(renderer, object, position))
+		return;
+	object.draw(renderer, *this, position, TileViewMode::Isometric, visible, level, friendly,
+	            hostile);
+}
 
 // Edge-of-screen "autoscroll" (see EVENT_MOUSE_MOVE below) latches a scroll direction until an
 // *opposing* mouse move arrives - a real pointer always eventually moves away from the edge, but

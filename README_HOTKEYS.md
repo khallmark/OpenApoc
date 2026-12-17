@@ -33,6 +33,17 @@ OpenApoc eventually aims to implement all the controls from the original, as wel
 
 ## Cityscape
 
+### 3D city explorer
+
+Press **V** in Mega-Primus to explore a paused snapshot of the city's scenery. **Esc** returns to the classic view.
+
+- Drag to pan, right-drag or Shift-drag to orbit. O and A switch the primary drag between orbit and pan.
+- Use the arrows to pan, Q/E or the bracket keys to rotate, and W/S to tilt.
+- Scroll or pinch to zoom, double-click or double-tap to focus, or use +/- to zoom at the centre.
+- J opens the landmark menu. Click or drag on the minimap to move. Home fits the city and R restores the classic angle.
+- 1–5 select Upscaled, Filled, Projection, Voxels and Mesh. F compares Upscaled and Filled. P toggles the original projection.
+- D switches between day and dusk. L toggles lighting in Upscaled and Filled.
+
 ### Vanilla controls note
 
 - Vanilla city controls were not very consistent and quite limited. For starters, right-clicking mouse in city moved map, while in battle, it didn't. There were no ways to quickly open frequently used screens (namely equipment, location, base screens) without clicking their buttons, and when using Alt/Shift hotkeys, they acted as if you clicked a corresponding button, meaning that if you missed your selection mode changed.

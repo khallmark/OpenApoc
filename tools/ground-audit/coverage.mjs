@@ -148,7 +148,7 @@ function check(view, {slots,size,loose,lifts}, pack, classic) {
 
 for (const [id,row] of Object.entries(report)) {
     const pack = JSON.parse(gunzipSync(readFileSync(`${packs}/${id}.gz`)));
-    const {vertices,atlas} = prepare(pack,palette);
+    const {vertices,atlas,rotor} = prepare(pack,palette);
     const parts = row.parts = {};
     for (const [key,[sprite,index,alpha,tag]] of Object.entries(pack.parts)) {
         const mesh = pack.meshes[index];
@@ -166,6 +166,7 @@ for (const [id,row] of Object.entries(report)) {
         const bytes = gunzipSync(readFileSync(`${dir}/ground-${id.slice(0,2)}.bin`));
         const bin = decode(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.length));
         assert.equal(bin.set.id,id);
+        assert.deepEqual(bin.rotor,rotor);
         assert.deepEqual(bin.vertices,vertices);
         if (!i) assert.deepEqual(bin.atlas,atlas);
         assert.deepEqual(bin.views.map(v=>v.key).sort(),[...plans,...(keys.length>1 ? keys : [])].sort());

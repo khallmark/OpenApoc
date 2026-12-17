@@ -15,8 +15,8 @@ D=$PWD/.amp/in/orb-backup/release-audit
 mkdir -p "$D/web"
 uv run "$V/ground/assemble.py" "$ISO" "$PWD"
 node "$V/ground/validate.mjs"
-gh release download viewer-ground-v2 -R khallmark/OpenApoc -p ground-full.tar -D "$D"
-echo "c89fefc60a3ff5dc37653fa5ab8cdc0c97da438129877d6e3ea0d0932c3ac5b0  $D/ground-full.tar" | sha256sum -c -
+gh release download viewer-ground-v3 -R khallmark/OpenApoc -p ground-full.tar -D "$D"
+echo "fd19152508145724b4a3b08bc8251b6f18f99d2519b79782d7493983ea3de82a  $D/ground-full.tar" | sha256sum -c -
 mkdir "$D/web/full"
 tar xf "$D/ground-full.tar" -C "$D/web/full"
 REDUCED=$V/scenes
@@ -37,9 +37,16 @@ Use the same Chrome version and GPU for both captures.
 ```sh
 uv run "$A/source.py" "$ISO" "$V/build/ground-explorer" > "$D/source.json"
 node "$A/coverage.mjs" "$V" "$D/source.json" "$D/web/full" "$REDUCED" > "$D/coverage.json"
-cp "$V/ground/renderer.js" "$V/ground/decode.js" "$A/probes.js" "$D/web/"
+cp "$V/study.js" "$D/web/"
+for module in renderer decode effects arms battle; do
+    cp "$V/ground/$module.js" "$D/web/"
+done
+{ echo "import './study.js';"; cat "$A/probes.js"; } > "$D/web/probes.js"
+mkdir "$D/web/reduced"
+cp "$REDUCED"/ground-*.bin "$D/web/reduced/"
 amp orb service start audit-web --command "python3 -m http.server 37218 --bind 127.0.0.1 --directory '$D/web'"
 trap 'amp orb service stop audit-web' EXIT
+bash "$A/rooms.sh" 37218 "$D/rooms" "$D/source.json"
 bash "$A/capture.sh" 37218 "$D/run" "$D/source.json"
 python3 "$A/families.py" "$V/build/ground-explorer" "$D/components"
 python3 "$A/plates.py" 37218 "$D/components" "$D/plates" > "$D/plates.log"
@@ -86,6 +93,60 @@ the 34×22 patch at (87,103) to the same patch at (87,189) on the brace.
 Subtract in floating point, average over all channels and adjacent pairs.
 Shift both x coordinates by the measured origin delta on repeat captures.
 This measures local contrast, not shape or overall fidelity.
+
+Two additional deployments on integration `5b46a04` use the following native
+DOS crops. Each origin moves down 40 px per floor. The camera in `views.json`
+includes the horizontal offset of the 480-wide viewer panel.
+
+| Deployment | Set/sector | Floors | Match crop x,y,w,h | Floor 1 origin | Viewer left edge in DOS |
+| --- | --- | --- | --- | --- | --- |
+| Atlantis Apartments | 14/05 | 1, 2 | 90,174,290,83 on 1; 180,125,110,155 on 2 | 200,-56 | 0 |
+| Cityclean Two | 19/19 | 1–4 | 258,166,240,155 | 776,-128 | 160 |
+
+Run `uv run tools/ground-audit/check_truss.py "$D/run/cityclean1.png" "$D/run/slums1.png"`.
+This deliberately flags `5b46a04`: the two gaps between posts lose all 95
+bright brace pixels. The sprite matches DOS in those gaps. Review either
+gap below 25% intersection over union in projection or final. This catches
+blank gaps and filled panels, but changes in lighting or alignment can
+also trigger review. The Slums 28/04 holdout at (37,11) loses all 44 bright
+pixels in the first opening. Inspect the upper 02F222 on `slums2` separately.
+
+Use `energen3` and `energen4` (32/02) to check that both fan housings stay
+round and open. Hold out the right fan. In `utopia1` through `utopia3`
+(15/01), preserve the posts, keep them visible through the three blue forms
+on floor 2 and reject a solid blue bar on floor 3. Native DOS floor 1 origins
+are (-232,-560), (104,-32) and (440,-344) for Slums, Energen and Utopia.
+The corresponding DOS left edges are 0, 0 and 80. Exclude fog and agents.
+
+### Base defense
+
+On a private campaign copy, advance at maximum speed without assigning
+agents to ordinary alerts. A takeover is not a deployment. Wait for Base
+Attack, accept the briefing in turn-based mode and confirm the squad.
+Keep a separate tactical save: the alert sequence can change on reload.
+At the initial camera, page down to floor 1 and step up through floor 5.
+Use `match_dos.py` on each native frame with crop `10 70 240 180`.
+The `defense1` through `defense5` views match Base 1 sector 37/17 at
+origin (56,-56) on floor 1, moving down 40 pixels per floor, left edge 0.
+Re-register other starting positions. Check the bed ends on floors 1–2,
+the yellow lights on 3–4 and the roof seams on 5. Ignore occupants and
+do not score adjacent rooms against this isolated sector.
+
+## Compare full and reduced rooms
+
+`rooms.sh` samples one view per set at native scale and time zero. It uses
+the middle feature in painter order in the sector with the most placements,
+or the middle record when there are no features. Single-sector sets use
+plan0. WebP panels show sprites, full and reduced. `rooms.jsonl` records
+camera centers and mean absolute premultiplied RGB differences against full
+over the union of visible pixels, before compression. `alphaDisagreement`
+counts pixels visible in just one frame. Rank for inspection, not pass rate:
+lighting changes RGB and matching alpha cannot rule out interior omissions.
+These are viewer consistency samples, not original DOS comparisons.
+
+Use the checker from integration with the shared lift support in `141028e8`
+for cylinder builds. Do not infer a shaft's geometry from an isolated sprite.
+The room comparison uses both builds. The isolated sprite sweep below uses full.
 
 Source checks read SMP slots independently, including the 47MAINT patch and
 derived earth caps. Layout checks use the supplied arrangements, not a second
