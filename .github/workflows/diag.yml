@@ -1,0 +1,55 @@
+name: Diagnose test_tile_renderer
+on:
+  push:
+    branches: [diag-tile-renderer]
+permissions:
+  contents: read
+env:
+  DEPS: libsdl2-dev cmake build-essential git libunwind8-dev libboost-locale-dev libboost-filesystem-dev libboost-program-options-dev qt6-base-dev libvorbis-dev ninja-build libegl-dev libgles-dev librsvg2-dev zlib1g-dev gcc-14 g++-14
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        submodules: recursive
+    - run: |
+        wget -q http://s2.jonnyh.net/pub/cd_minimal.iso.xz -O data/cd.iso.xz
+        echo "4e0e93a4110c2e52778d1468b96d02bd062324121773c345913ebf6852000631  data/cd.iso.xz" | sha256sum -c -
+        xz -d data/cd.iso.xz
+        sudo apt-get update -q && sudo apt-get install -yq $DEPS
+        CC=gcc-14 CXX=g++-14 cmake -S . -B "$RUNNER_TEMP/b" -DCMAKE_BUILD_TYPE=RelWithDebInfo -GNinja -DUSE_PCH=ON
+        ninja -C "$RUNNER_TEMP/b" test_tile_renderer
+        tar -C "$RUNNER_TEMP/b" -czf t.tgz bin/test_tile_renderer mods tests/tile-fixture
+    - uses: actions/upload-artifact@v4
+      with:
+        name: t
+        path: t.tgz
+        retention-days: 1
+  repeat:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+    steps:
+    - uses: actions/download-artifact@v4
+      with:
+        name: t
+    - run: |
+        sudo apt-get update -q >/dev/null && sudo apt-get install -yq $DEPS >/dev/null
+        tar xzf t.tgz
+        cpu=$(lscpu | sed -n 's/^Model name: *//p'); echo "DIAG cpu $cpu"
+        export EGL_PLATFORM=surfaceless
+        bad=0
+        for i in $(seq 24); do
+          # Every run compiles its shaders afresh, as the first run on a new runner does.
+          rm -rf ~/.cache/mesa_shader_cache*
+          s=$(date +%s.%N); r=0
+          ./bin/test_tile_renderer "$PWD/mods/voxel/tiles.so" "$PWD/tests/tile-fixture" "$PWD/mods/live3d/tiles.so" >out.log 2>&1 || r=$?
+          echo "DIAG run $i rc=$r $(echo "$(date +%s.%N)-$s" | bc)s cpu=$cpu"
+          if [ $r != 0 ]; then bad=1; sed 's/^/DIAG out /' out.log | tail -40; fi
+        done
+        exit $bad
