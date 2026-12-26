@@ -343,12 +343,18 @@ async function highlights() {
         });
     }
     if (gl.getError()) throw Error('WebGL error on a named floor');
-    const shades=Array.from({length:16},(_,i)=>{
-        gpu.draw({yaw:i*Math.PI/8,pitch:.3+i%4*.35,x:0,y:0,zoom,level:1,walls:true,mode:'model',lit:true,profile:'interior'},null);
+    const turn=()=>Array.from({length:32},(_,i)=>{
+        gpu.draw({yaw:i*Math.PI/8,pitch:i<16 ? .3+i%4*.35 : .52,x:0,y:0,zoom,level:1,walls:true,mode:'model',lit:true,profile:'interior'},null);
         const rgba=new Uint8Array(4);
         gl.readPixels(canvas.width/2,canvas.height/2,1,1,gl.RGBA,gl.UNSIGNED_BYTE,rgba);
         return rgba[1];
     });
+    // The same level square, as the bare floor and as the top of a steel prop. See enhanced.js for its paint.
+    const shades=[turn()], paint=[-(names.indexOf('steel')-1<<8|1),128+(255|255<<9|15<<18)];
+    const top=vertices.map((v,i)=>i%8<6 ? v : paint[i%8-6]);
+    gpu.setAtlas({vertices:top,atlas:{width,height,pixels},set:{id:'TEST'},surfaces:{numbers:new Uint8Array(width*height),panes:[]}});
+    gpu.setMap({size:[9,9,1],instances,batches:[{start:0,count:6,copies:81,offset:0,z:0}]});
+    shades.push(turn());
     return {found,peaks,shades,zoom,pitch};
 }
 
@@ -365,8 +371,8 @@ try {
     const behind=await page.run(`(${barriers})()`);
     const {found,peaks,shades,zoom,pitch}=await page.run(`(${highlights})()`);
     assert.deepEqual(page.errors,[]);
-    // One flat floor mirrors one spot of the room, at any angle. It must not turn white.
-    assert(Math.max(...shades)<200,`a grey steel floor turns white from some angles: ${shades}`);
+    // A level surface mirrors one spot of the room, at any angle. It must not flash white.
+    shades.forEach((seen,i)=>assert(Math.min(...seen)>100 && Math.max(...seen)-Math.min(...seen)<20,`a grey steel ${['floor','table'][i]} turns white from some angles: ${seen}`));
     const [first,aside,behindIt]=found.steel, [under]=found.matte, seen=JSON.stringify(found);
     // Heights count 1.633 times, and the picture is drawn at the square root of 2.
     // The light hangs 12 above the floor, and its mirror image as far below.
