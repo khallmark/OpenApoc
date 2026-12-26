@@ -14,6 +14,16 @@
 using namespace OpenApoc;
 using namespace OpenApoc::TestHelpers;
 
+#include <cstdio>
+#include <cstdlib>
+static const auto probeStart = std::chrono::steady_clock::now();
+static double since() { return std::chrono::duration<double>(std::chrono::steady_clock::now() - probeStart).count(); }
+static int probeSleep() { static int ms = std::getenv("PROBE_SLEEP_MS") ? std::atoi(std::getenv("PROBE_SLEEP_MS")) : 0; return ms; }
+#define NOTE(...) do { std::fprintf(stderr, "[%7.3f] ", since()); std::fprintf(stderr, __VA_ARGS__); std::fputc('\n', stderr); } while (0)
+#undef TEST_REQUIRE
+#define TEST_REQUIRE(cond, ...) do { const bool ok_ = bool(cond); NOTE("L%d %s", __LINE__, ok_ ? "ok" : "FAIL"); \
+  if (!ok_) { LogError(__VA_ARGS__); return false; } if (probeSleep()) std::this_thread::sleep_for(std::chrono::milliseconds(probeSleep())); } while (0)
+
 // A new folder for one test, removed with it. Other runs may be using their own.
 struct Folder
 {
@@ -72,6 +82,7 @@ static bool checkModule(const char *path, const char *fixture)
 	using namespace std::chrono_literals;
 	auto waitForFrame = [&]()
 	{
+		const double began = since();
 		auto deadline = std::chrono::steady_clock::now() + 10s;
 		while (!api->city(view.get(), &frame, &image))
 		{
@@ -79,6 +90,7 @@ static bool checkModule(const char *path, const char *fixture)
 				return false;
 			std::this_thread::sleep_for(5ms);
 		}
+		NOTE("voxel frame after %.3f s of 10", since() - began);
 		return true;
 	};
 	auto layerAt = [&](int x, int y)
@@ -191,6 +203,7 @@ static bool checkScene(const char *path)
 	using namespace std::chrono_literals;
 	auto waitForScene = [&](void *view)
 	{
+		const double began = since();
 		auto deadline = std::chrono::steady_clock::now() + 60s;
 		while (!api->scene(view, &frame, &image))
 		{
@@ -198,6 +211,7 @@ static bool checkScene(const char *path)
 				return false;
 			std::this_thread::sleep_for(20ms);
 		}
+		NOTE("scene after %.3f s of 60", since() - began);
 		return true;
 	};
 	auto at = [&](int x, int y) { return image.rgba + (y * image.width + x) * 4; };
@@ -213,6 +227,7 @@ static bool checkScene(const char *path)
 		TEST_REQUIRE(image.width == 160 && image.height == 120, "The frame has the wrong size");
 		// The square floats four library units, or 4.9 map units, above its position.
 		const auto red = at(80, 60 - 14);
+		NOTE("scene-red rgb=%d %d %d margin_g=%d margin_b=%d drawn=%d", red[0], red[1], red[2], red[0]-2*red[1], red[0]-2*red[2], object.drawn);
 		TEST_REQUIRE(object.drawn == OA_DRAWN_MODEL && red[0] > 2 * red[1] && red[0] > 2 * red[2],
 		             "Expected the red model above its position: {0} {1} {2}", red[0], red[1],
 		             red[2]);
@@ -220,6 +235,7 @@ static bool checkScene(const char *path)
 		frame.hour = 0;
 		TEST_REQUIRE(api->scene(view.get(), &frame, &image), "Night must draw");
 		const int night = sum(20, 60), dark = sum(60, 60);
+		NOTE("noon=%d night=%d limit=%d margin=%d dark=%d", noon, night, noon*2/3, noon*2/3-night, dark);
 		TEST_REQUIRE(night > 0 && night < noon * 2 / 3, "Night {0} must be darker than noon {1}",
 		             night, noon);
 		// Equipment works as the game's state says, and only for a player who may know it.
@@ -241,6 +257,7 @@ static bool checkScene(const char *path)
 		TEST_REQUIRE(object.drawn == OA_DRAWN_MODEL && still >= 0, "Expected a fitted craft");
 		fitted[0].shot = 0;
 		const int flash = shown();
+		{ const int again = shown(); NOTE("still=%d flash=%d margin=%d hold=%d", still, flash, flash-still-1000, again); }
 		TEST_REQUIRE(flash > still + 1000 && shown() == flash,
 		             "A shot must flash, and hold while the clock stands: {0} {1}", still, flash);
 		auto fireEntry = reinterpret_cast<decltype(&openapoc_tile_fire_v1)>(
@@ -261,21 +278,27 @@ static bool checkScene(const char *path)
 		TEST_REQUIRE(!fire->muzzle(view.get(), 0, &object, &round, tip),
 		             "A hidden mount has no visible muzzle");
 		fitted[0].shot = 3;
+		{ const int v = shown(); NOTE("flash-end=%d still=%d diff=%d", v, still, v-still); }
 		TEST_REQUIRE(shown() == still, "A flash must end");
 		object.thrust = 1;
+		{ const int v = shown(); NOTE("engine=%d margin=%d", v, v-still-1000); }
 		TEST_REQUIRE(shown() > still + 1000, "A hidden engine must burn at the craft's nozzle");
 		const int jet = shown(0);
 		object.burner = 1;
+		{ const int v = shown(0); NOTE("jet=%d burner=%d margin=%d", jet, v, v-jet-1000); }
 		TEST_REQUIRE(shown(0) > jet + 1000, "A fast craft must burn with a full, warm flame");
 		object.mountCount = -1;
+		{ const int v = shown(); NOTE("unknown=%d still=%d diff=%d", v, still, v-still); }
 		TEST_REQUIRE(shown() == still, "Unknown equipment must not show by its light");
 		object.thrust = object.burner = 0;
 		object.mountCount = 3;
+		{ const int v = shown(); NOTE("lamps=%d margin=%d", v, v-still-1000); }
 		TEST_REQUIRE(shown() > still + 1000, "The lamps of a device must flash");
 		object.mountCount = 0;
 		object.shield = 1;
 		const int shield = shown();
 		object.hit = 1;
+		{ const int v = shown(); NOTE("shield=%d still=%d hit=%d m1=%d m2=%d", shield, still, v, shield-still, v-shield); }
 		TEST_REQUIRE(shield > still && shown() > shield,
 		             "A shield must show, and more when struck");
 		object.shield = object.hit = 0;
@@ -285,6 +308,7 @@ static bool checkScene(const char *path)
 		object.tint[3] = 95;
 		shown();
 		const int cloaked = at(80, 60 - 14)[1];
+		NOTE("solid=%d cloaked=%d margin=%d", solid, cloaked, cloaked-solid);
 		TEST_REQUIRE(object.drawn == OA_DRAWN_MODEL && cloaked > solid,
 		             "The ground must show through a cloaked craft: {0} {1}", solid, cloaked);
 		object.tint[3] = 255;
@@ -299,6 +323,7 @@ static bool checkScene(const char *path)
 			frame.scale = scale;
 			TEST_REQUIRE(api->scene(view.get(), &frame, &image), "Every zoom must draw");
 			const auto pixel = at(80, 60 - int(3.5 * scale));
+			NOTE("city-zoom scale=%.2f want=%s rgb=%d %d %d g-r=%d", scale, simpler?"simpler":"full", pixel[0], pixel[1], pixel[2], pixel[1]-pixel[0]);
 			TEST_REQUIRE((pixel[1] > pixel[0]) == simpler,
 			             "Expected the {0} shape at {1} pixels to a unit: {2} {3}",
 			             simpler ? "simpler" : "full", scale, pixel[0], pixel[1]);
@@ -307,6 +332,7 @@ static bool checkScene(const char *path)
 		object.type = "HULL";
 		frame.lights = &blast;
 		frame.lightCount = 1;
+		{ const bool d = api->scene(view.get(), &frame, &image); NOTE("blast drew=%d sum=%d limit=%d margin=%d", d, sum(60,60), dark*5/4, sum(60,60)-dark*5/4); }
 		TEST_REQUIRE(api->scene(view.get(), &frame, &image) && sum(60, 60) > dark * 5 / 4,
 		             "A blast must light the ground beside it");
 		// The wrong equipment would mislead, so the whole craft falls back.
@@ -354,6 +380,7 @@ static bool checkScene(const char *path)
 			       int(140 + frame.scale *
 			                     ((x + y) * turn * std::sin(pitch) -
 			                      (z - frame.center[2]) * std::sqrt(2. / 3) * std::cos(pitch))));
+			NOTE("tall x=%.0f y=%.0f z=%.0f rgb=%d %d %d r-1.5g=%.1f", x+frame.center[0], y+frame.center[1], z, pixel[0], pixel[1], pixel[2], pixel[0]-1.5*pixel[1]);
 			return pixel[0] > 1.5 * pixel[1];
 		};
 		for (int vehicles : {0, 1})
@@ -407,6 +434,7 @@ static bool checkScene(const char *path)
 			for (float x = 0; x < 3200; x += 20)
 				if (const float z = height(view.get(), x, y); z > top.z)
 					top = {x, y, z};
+		NOTE("ruins top=%.1f %.1f %.1f", top.x, top.y, top.z);
 		TEST_REQUIRE(top.z > 100, "Expected a tower south of the city, not {0} units", top.z);
 		frame.center[0] = top.x;
 		frame.center[1] = top.y;
@@ -448,6 +476,7 @@ static bool checkScene(const char *path)
 			           {top.x + aside + .1f, top.y + 150, foot}, 80, at) == OA_STRUCK_COLLAPSE &&
 			    height(view.get(), top.x, top.y) < top.z / 2;
 		}
+		NOTE("ruins collapsed=%d hits=%zu", collapsed, hits.size());
 		TEST_REQUIRE(collapsed, "{0} hits did not bring the tower down", hits.size());
 		TEST_REQUIRE(exact, "The game's units must keep the exact place of a hit");
 
@@ -466,6 +495,7 @@ static bool checkScene(const char *path)
 		// The view that saw it fall ends with the same picture.
 		const auto broken = draw(later.get());
 		later.reset();
+		NOTE("ruins differ(whole,broken)=%.5f limit=0.01", differ(whole, broken));
 		TEST_REQUIRE(differ(whole, broken) > .01, "The picture does not show the collapse");
 		const auto deadline = std::chrono::steady_clock::now() + 60s;
 		double left = 1;
@@ -476,6 +506,7 @@ static bool checkScene(const char *path)
 			frame.seconds += .5;
 			std::this_thread::sleep_for(20ms);
 		}
+NOTE("ruins converged left=%.5f after %.3f s of 60 (seconds=%.1f)", left, 60 - std::chrono::duration<double>(deadline - std::chrono::steady_clock::now()).count(), frame.seconds);
 		frame.untouched = layout.data();
 		frame.ruinHits = nullptr;
 		frame.ruinHitCount = 0;
@@ -630,8 +661,10 @@ static bool checkBattle(const char *path)
 		auto at = [&](int x, int y) { return image.rgba + (y * image.width + x) * 4; };
 		// A height is drawn sqrt(2) * cos(pitch) / sqrt(3 / 2) times as long as in the map.
 		const auto floor = at(30, 60), red = at(80, 60 - 34);
+		NOTE("battle-floor rgb=%d %d %d m40=%d m_r=%d m_b=%d", floor[0], floor[1], floor[2], floor[1]-40, floor[1]-3*floor[0]/2, floor[1]-3*floor[2]/2);
 		TEST_REQUIRE(floor[1] > 40 && floor[1] > 3 * floor[0] / 2 && floor[1] > 3 * floor[2] / 2,
 		             "Expected the green floor: {0} {1} {2}", floor[0], floor[1], floor[2]);
+		NOTE("battle-red rgb=%d %d %d m_g=%d m_b=%d drawn=%d", red[0], red[1], red[2], red[0]-2*red[1], red[0]-2*red[2], unit.drawn);
 		TEST_REQUIRE(unit.drawn == OA_DRAWN_MODEL && red[0] > 2 * red[1] && red[0] > 2 * red[2],
 		             "Expected the red model above the unit's feet: {0} {1} {2}", red[0], red[1],
 		             red[2]);
@@ -643,6 +676,7 @@ static bool checkBattle(const char *path)
 			frame.scale = zoom * std::sqrt(2.);
 			TEST_REQUIRE(api->scene(view.get(), &frame, &image), "Every zoom must draw");
 			const auto pixel = at(80, 60 - int(24 * zoom));
+			NOTE("battle-zoom zoom=%.2f want=%s rgb=%d %d %d b-r=%d rb-g=%d", zoom, simpler?"simpler":"full", pixel[0], pixel[1], pixel[2], pixel[2]-pixel[0], pixel[0]+pixel[2]-pixel[1]);
 			TEST_REQUIRE((pixel[2] > pixel[0]) == simpler && pixel[1] < pixel[0] + pixel[2],
 			             "Expected the {0} shape at {1} pixels to a unit: {2} {3} {4}",
 			             simpler ? "simpler" : "full", zoom, pixel[0], pixel[1], pixel[2]);
@@ -658,6 +692,7 @@ static bool checkBattle(const char *path)
 		frame.lights = &light;
 		frame.shotCount = frame.cloudCount = frame.lightCount = 1;
 		TEST_REQUIRE(api->scene(view.get(), &frame, &image), "A shot must draw");
+		NOTE("battle-light before=%d after=%d margin=%d", before, at(30,60)[0], at(30,60)[0]-before-10);
 		TEST_REQUIRE(at(30, 60)[0] > before + 10, "A red light must reach the floor: {0} {1}",
 		             before, at(30, 60)[0]);
 
@@ -707,6 +742,7 @@ static bool checkBattle(const char *path)
 			const float step = 24 * std::sqrt(.5f) * float(frame.scale);
 			const auto pixel =
 			    at(int(80 + across * step), int(60 + down * step / 2 - 2.8f * float(frame.scale)));
+			NOTE("prop y=%d scale=%.2f rgb=%d %d %d blue_m=%d,%d white_m=%d,%d", y, frame.scale, pixel[0], pixel[1], pixel[2], pixel[2]-3*pixel[0]/2, pixel[2]-3*pixel[1]/2, pixel[0]-3*pixel[1]/4, pixel[2]-3*pixel[1]/4);
 			return pixel[2] > 3 * pixel[0] / 2 && pixel[2] > 3 * pixel[1] / 2   ? "blue"
 			       : pixel[0] > 3 * pixel[1] / 4 && pixel[2] > 3 * pixel[1] / 4 ? "white"
 			                                                                    : "neither";
@@ -752,6 +788,18 @@ int main(int argc, char **argv)
 {
 	// The framework's own options follow the modules.
 	const bool scene = argc > 3 && std::strncmp(argv[3], "--", 2);
+	NOTE("start");
+	if (const char *only = std::getenv("PROBE_ONLY")) {
+		const std::string o = only;
+		bool ok = true;
+		for (size_t at = 0; ok && at < o.size();) {
+			size_t comma = o.find(char(44), at); if (comma == std::string::npos) comma = o.size();
+			const std::string part = o.substr(at, comma - at); at = comma + 1;
+			ok = part == "battle" ? checkBattle(argv[3]) : part == "scene" ? checkScene(argv[3]) : checkModule(argv[1], argv[2]);
+		}
+		NOTE("only %s -> %d", only, ok);
+		return ok ? EXIT_SUCCESS : EXIT_FAILURE;
+	}
 	return argc >= 3 && checkModule(argv[1], argv[2]) &&
 	               (!scene || (checkScene(argv[3]) && checkBattle(argv[3])))
 	           ? EXIT_SUCCESS

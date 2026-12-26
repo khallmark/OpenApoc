@@ -1,0 +1,96 @@
+# Diagnostic only, never merge: runs test_tile_renderer many times on hosted runners with a cold
+# shader cache, logging every measured value, to find which check fails in CI now and then.
+name: Tile renderer flake hunt
+
+on:
+  push:
+    branches: [diag/tile-renderer-flake]
+
+env:
+  BUILD_TYPE: Release
+  ROUNDS: 24
+
+jobs:
+  hunt:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    steps:
+    - name: Machine
+      run: lscpu | head -25; nproc; free -g; cat /proc/loadavg
+
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        submodules: recursive
+
+    - name: Create Build Environment
+      run: cmake -E make_directory ${{runner.workspace}}/build
+
+    - name: Download minimal cd image
+      run: wget http://s2.jonnyh.net/pub/cd_minimal.iso.xz -O $GITHUB_WORKSPACE/data/cd.iso.xz
+
+    - name: Verify minimal cd image checksum
+      run: echo "4e0e93a4110c2e52778d1468b96d02bd062324121773c345913ebf6852000631  $GITHUB_WORKSPACE/data/cd.iso.xz" | sha256sum -c -
+
+    - name: Extract minimal cd image
+      run: xz -d $GITHUB_WORKSPACE/data/cd.iso.xz
+
+    - name: Install dependencies
+      run: |
+        sudo apt-get update
+        sudo apt-get install libsdl2-dev cmake build-essential git libunwind8-dev libboost-locale-dev libboost-filesystem-dev libboost-program-options-dev qt6-base-dev libvorbis-dev ninja-build libegl-dev libgles-dev librsvg2-dev zlib1g-dev gcc-14 g++-14
+        dpkg -l libegl-mesa0 mesa-libgallium | tail -2
+
+    - name: Configure CMake
+      shell: bash
+      working-directory: ${{runner.workspace}}/build
+      run: CC=gcc-14 CXX=g++-14 cmake $GITHUB_WORKSPACE -DCMAKE_BUILD_TYPE=$BUILD_TYPE -GNinja -DUSE_PCH=ON
+
+    - name: Build
+      working-directory: ${{runner.workspace}}/build
+      shell: bash
+      run: cmake --build . --config $BUILD_TYPE
+
+    - name: Hunt
+      working-directory: ${{runner.workspace}}/build
+      shell: bash
+      run: |
+        set +e
+        idx=$(ctest -N | grep -oP '#\K[0-9]+(?=: test_tile_renderer$)')
+        echo "test_tile_renderer is test #$idx"
+        mkdir -p hunt
+        failures=0
+        for i in $(seq 1 $ROUNDS); do
+          # A fresh runner starts without a shader cache.
+          export MESA_SHADER_CACHE_DIR=$(mktemp -d)
+          if [ $((i % 2)) = 1 ]; then
+            mode=ci-order; ctest -C $BUILD_TYPE -I 1,$idx --output-on-failure > hunt/$i-$mode.txt 2>&1
+          else
+            mode=alone; ctest -C $BUILD_TYPE -R '^test_tile_renderer$' -V > hunt/$i-$mode.txt 2>&1
+          fi
+          code=$?
+          line=$(grep -oE 'test_tile_renderer \.+ *[^ ]+ +[0-9.]+ sec' hunt/$i-$mode.txt | tr -s '. ' ' ')
+          echo "round $i $mode exit=$code $line load=$(cut -d' ' -f1-3 /proc/loadavg)"
+          if [ $code != 0 ]; then
+            failures=$((failures + 1))
+            echo "::group::round $i failure output"
+            grep -vE '^[0-9]*: ?(W|I) |^(W|I) ' hunt/$i-$mode.txt | grep -vE 'L[0-9]+ ok$' | tail -120
+            echo "::endgroup::"
+          fi
+          rm -rf "$MESA_SHADER_CACHE_DIR"
+        done
+        echo "failed rounds: $failures of $ROUNDS"
+        echo "::group::values of the last alone round"
+        grep -E '\] [a-z]' hunt/$ROUNDS-alone.txt | grep -vE '\] L[0-9]+ ok' | head -200
+        echo "::endgroup::"
+        exit $failures
+
+    - name: Keep the logs
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: hunt-${{ matrix.shard }}
+        path: ${{runner.workspace}}/build/hunt
