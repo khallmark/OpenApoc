@@ -81,7 +81,7 @@ extern "C" void logFatalSignal(int sig)
 	}
 	reentered = 1;
 
-	const char *name = sig == SIGSEGV  ? "SIGSEGV (invalid memory access)"
+	const char *name = sig == SIGSEGV ? "SIGSEGV (invalid memory access)"
 #ifdef SIGBUS // Windows has none.
 	                   : sig == SIGBUS ? "SIGBUS (bad address)"
 #endif

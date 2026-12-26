@@ -1,0 +1,18 @@
+OpenApoc is free software under the GNU GPL, version 3 (see LICENSE). Source code of this build:
+https://github.com/khallmark/OpenAIpoc, at the revision in REVISION.txt.
+
+X-COM: Apocalypse belongs to its respective owners. This download does not include the game.
+The data folder holds tables, map layouts and small shot sprites that were read from it.
+
+Ruined Toronto (toronto.bin):
+- Contains information licensed under the Open Government Licence - Toronto: the Toronto
+  Centreline and 3D Massing data sets. https://open.toronto.ca/open-data-license/
+- Rail tracks and highway (c) OpenStreetMap contributors, under the Open Database License.
+  https://www.openstreetmap.org/copyright
+- Highway height from Natural Resources Canada's CanElevation, under the Open Government
+  Licence - Canada. https://open.canada.ca/en/open-government-licence-canada
+
+The Mac and Windows downloads use ANGLE to draw 3D, under a BSD-style license. All downloads
+include SDL (zlib license), Boost (Boost Software License), Ogg and Vorbis (BSD) and, in the kit
+that prepares 3D battles, Python, NumPy, Pillow, pycdlib and Node.js under their own licenses.
+The Windows and Linux launchers use Qt under the GNU LGPL, version 3.
