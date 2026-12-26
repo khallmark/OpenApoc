@@ -69,7 +69,12 @@ const ramp = (t,from,to) => Math.max(0,Math.min(1,(t-from)/.5,(to-t)/.5));
 
 export function mountCity(host) {
     const {canvas, instances, worldVertices, fittings, view, show} = host;
-    const surface = (a,b) => firstSurface(instances,worldVertices,a,b);
+    // The first contact with the city, or with the ruins around it and their land.
+    function surface(a,b) {
+        const city=firstSurface(instances,worldVertices,a,b), ruin=host.ruins()?.trace(a,city.point);
+        return ruin ? {point:ruin.at,id:-1,ruin} : city;
+    }
+    const free = (a,b) => { const {id,ruin}=surface(a,b); return id<0 && !ruin; };
     const roof = (x,y) => surface([x,y,512],[x,y,0]).point[2];
     const far = (a,b) => Math.hypot(...a.map((x,i)=>x-b[i]));
     // Something flies in from the target's side, level with the craft.
@@ -77,7 +82,7 @@ export function mountCity(host) {
         const a=Math.atan2(aim[1]-at[1],aim[0]-at[0]);
         for (let up=8;up<200;up+=12) {
             const from=[at[0]+Math.cos(a)*distance,at[1]+Math.sin(a)*distance,at[2]+up];
-            if (surface(from,at).id<0) return from;
+            if (free(from,at)) return from;
         }
         throw Error('No clear way to the craft. Move it higher.');
     }
@@ -200,7 +205,7 @@ export function mountCity(host) {
         scene.trial=(t,last)=>({shot:last,throttle:.25,burner:0,active:/Teleporter|Shifter/.test(name)?+(t>.3 && t<3.8):ramp(t,start,end)});
         return {rounds,impact,duration:name==='Teleporter'||name==='Dimension Shifter'?4.4:end+.8,to,says:SAYS[name]??'Working'};
     }
-    const panel = controls({canvas, enter:host.enter, exit:()=>{host.lend();show(null,0)},
+    const panel = controls({canvas, enter:host.enter, reset:()=>host.ruins()?.restore(), exit:()=>{host.lend();show(null,0)},
         shooters:Object.fromEntries(Object.entries(CRAFT).map(([key,{name}])=>[key,name])),
         weapons:model => [['weapons','Weapons'],['engines','Engines'],['devices','Equipment']]
             .flatMap(([list,label]) => CRAFT[model][list].map(name => [name,name,label])),
@@ -217,12 +222,12 @@ export function mountCity(host) {
         },
         focus(a,b) { host.focus(...mix(a,b,.5),Math.min(7,canvas.clientWidth/(2*far(a,b)+40))); },
         pick(u,v,place) {
-            const [x,y,z] = host.pick(u,v);
+            const [x,y,z] = host.pick(u,v,true);
             return [x,y,place ? roof(x,y)+40 : z];
         },
         prepare(model,name,place,aim) {
-            const kit=CRAFT[model], weapon=kit.weapons.includes(name);
-            for (const [x,y,z] of [place,aim]) if (x<0 || y<0 || x>=3200 || y>=3200 || z<0 || z>512) throw Error('Choose a point inside the map.');
+            const kit=CRAFT[model], weapon=kit.weapons.includes(name), [low,high]=host.ruins() ? [-6592,9792] : [0,3200];
+            for (const [x,y,z] of [place,aim]) if (x<low || y<low || x>=high || y>=high || z<0 || z>512) throw Error('Choose a point inside the map.');
             // A ground vehicle stands on whatever is below the chosen point.
             const at=model==='tank' ? [place[0],place[1],roof(...place)+3] : place;
             if (at[2]<=roof(...at)) throw Error('Raise the ship above the roof.');
@@ -231,8 +236,9 @@ export function mountCity(host) {
             if (!loan) throw Object.assign(Error(`${name} is loading.`),{waiting:true});
             const craft = {model,from:0,to:Infinity,track:[...at,...at],facing:model==='tank' ? 0 : Math.atan2(at[1]-aim[1],at[0]-aim[0])};
             const scene = host.damageScene(seeded());
-            Object.assign(scene,{crafts:[craft],doom:Infinity,crash:Infinity});
+            Object.assign(scene,{ruins:[],crafts:[craft],doom:Infinity,crash:Infinity});
             const finish = shot => {
+                scene.ruins.sort((a,b)=>a.t-b.t);
                 scene.effects.sort((a,b)=>a.t-b.t);
                 return {at,...shot,render:t=>show(scene,t)};
             };
@@ -248,7 +254,7 @@ export function mountCity(host) {
                 const tip=integral ? integral[index%integral.length] : loan.muzzle(w.id,index);
                 if (!tip) throw Error(`${name} has no fitted muzzle.`);
                 const from=host.mount(host.pose(craft,t),tip);
-                if (surface(at,from).id>=0) throw Error('The muzzle is obstructed. Move the ship.');
+                if (!free(at,from)) throw Error('The muzzle is obstructed. Move the ship.');
                 return from;
             };
             const fire=.35, rounds=[], gap=cityGuns[w.row][0]/18;
@@ -270,10 +276,14 @@ export function mountCity(host) {
                 rounds.push({...threat,fire:-9,impact:caught,from,to:stop,color:blast.light,radius:blast.r*3,quiet:true});
                 return finish({from,to:stop,fire:rounds[1].fire,impact:caught,rounds,color:blast.light,radius:0,duration:caught+3,hit:'Missile',result:'shot down'});
             }
-            const {point:to,id}=surface(from,aim);
+            const {point:to,id,ruin}=surface(from,aim);
             if (far(from,to)>w.range) throw Error(`Out of range · ${w.range} units maximum`);
             const count=BURSTS[name] ?? 1, solid=k=>k>=0 && instances[k].high-instances[k].low>=6;
-            const land=(shot,w,k)=>{
+            const land=(shot,w,k,ruin)=>{
+                if (ruin?.solid && ruin.solid.part!=='rubble' && w.damage) {
+                    const [a,b]=[shot.path.points.slice(-6,-3),shot.to], cells=ruin.solid.part==='ruin';
+                    scene.ruins.push({t:shot.impact,at:[...b],way:cells ? b.map((v,i)=>(v-a[i])/far(a,b)) : null,power:w.damage});
+                }
                 scene.impact(shot.impact,shot.to,w,{id:solid(k)?k:-1});
                 const blast=scene.effects.at(-1).blast;
                 rounds.push({...shot,color:blast.light,radius:blast.r*3});
@@ -285,28 +295,29 @@ export function mountCity(host) {
                 scene.impact(shell.impact,split,shard,{craft});
                 for (let i=0;i<7;i++) {
                     const a=i*2.4, r=i ? 9+i*3 : 0, goal=[to[0]+Math.cos(a)*r,to[1]+Math.sin(a)*r,to[2]+Math.sin(a*2)*r*.4];
-                    const {point,id:struck}=surface(split,mix(split,goal,1.3));
-                    land(round(scene,shard,[split,point],shell.impact+i*.03,craft,{quiet:true}),shard,struck);
+                    const {point,id:struck,ruin}=surface(split,mix(split,goal,1.3));
+                    land(round(scene,shard,[split,point],shell.impact+i*.03,craft,{quiet:true}),shard,struck,ruin);
                 }
             } else for (let i=0;i<count;i++) {
                 const from=origin(i,fire+i*gap);
-                let points=[from,to], struck=id;
+                let points=[from,to], struck=id, wreck=ruin;
                 if (i && w.guided) {
                     // The rest of a salvo fans out and closes in again.
                     const a=i*2.1, reach=far(from,to)*.14, side=[-(to[1]-from[1]),to[0]-from[0]].map(v=>v/far(from,to));
                     const curve=Array.from({length:13},(_,k)=>mix(from,to,k/12).map((v,j)=>v+Math.sin(k/12*Math.PI)*reach*(j<2 ? side[j]*Math.cos(a) : .5+.5*Math.sin(a))));
-                    if (curve.slice(1,-1).every((p,k)=>surface(curve[k],p).id<0)) points=curve;
+                    if (curve.slice(1,-1).every((p,k)=>free(curve[k],p))) points=curve;
                 } else if (i) {
                     const stray=far(from,to)*.02, goal=aim.map((v,k)=>v+Math.sin(i*2.7+k*1.9)*stray), next=surface(from,mix(from,goal,1.05));
                     points=[from,next.point];
                     struck=next.id;
+                    wreck=next.ruin;
                 }
-                land(round(scene,w,points,fire+i*gap,craft,{barrel:i}),w,struck);
+                land(round(scene,w,points,fire+i*gap,craft,{barrel:i}),w,struck,wreck);
             }
             rounds.sort((a,b)=>a.impact-b.impact);
             const first=rounds.find(r=>r.w!==w || name!=='Disruptor Multi-Bomb Launcher') ?? rounds[0];
             return finish({from,to:name==='Disruptor Multi-Bomb Launcher' ? to : first.to,fire,impact:first.impact,rounds,color:first.color,radius:first.radius,duration:rounds.at(-1).impact+7,
-                hit:solid(id)?'Building':id>=0?'Terrain':'Point',
+                hit:ruin?.solid && ruin.solid.part!=='rubble'?'Ruin':solid(id)?'Building':id>=0||ruin?'Terrain':'Point',
                 result:w.row===14?'held in stasis':scene.falls.length?'Collapse':solid(id)?`${w.damage}${rounds.length>1?' each':''} damage`:''});
         }
     });

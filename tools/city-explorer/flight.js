@@ -10,6 +10,67 @@ for(let i=0;i<2;i++){
 }
 gl.bindVertexArray(null);
 
+// The pilot's own guns. They harm only the ruins of Toronto, so they work once these have loaded.
+const guns={rounds:[],bursts:[],ready:new Map(),time:0};
+let meetCity,cityGuns;
+function shoot({weapon:w,muzzles}){
+ const {damage}=scenery,eye=[X,Y,Z],down=Math.cos(tilt);
+ const way=[-Math.cos(angle)*down,-Math.sin(angle)*down,-Math.sin(tilt)*Math.sqrt(1.5)],length=Math.hypot(...way);
+ way.forEach((v,i)=>{way[i]=v/length});
+ const barrel=guns.ready.get(w).shots;
+ // What is in the middle of the view, city or ruin. A shot flies until its time runs out.
+ function meet(){
+  const end=eye.map((v,i)=>v+way[i]*w.ttl),wall=meetCity(instances,worldVertices,eye,end);
+  return damage.trace(eye,wall.point)??{at:wall.point,city:wall.id>=0};
+ }
+ const from=mount({x:X,y:Y,z:Z,angle,bank:0,pitch:0},remastered?.models.get(fleet[rider.model])?.muzzle(w.id,barrel)??muzzles[barrel%muzzles.length]);
+ const round={w,t0:guns.time,muzzle:from,quiet:true,way,meet};
+ function aim(hit){
+  round.hit=hit;round.path=trace([...from,...hit.at]);round.end=round.path.length;round.t1=round.t0+round.end/w.speed;
+ }
+ round.aim=aim;aim(meet());guns.rounds.push(round);
+}
+// Fire, and let what is in the air arrive. Returns whether there is something to see.
+function runGuns(dt){
+ cockpit.classList.toggle('armed',!!scenery&&!!meetCity);
+ if(!scenery||!meetCity)return false;
+ guns.time+=dt;
+ const {time}=guns;
+ if(keys.has(' '))for(const slot of fittings(rider.model)){
+  const gun=guns.ready.get(slot.weapon)??{next:0,shots:0};
+  if(time<gun.next)continue;
+  readyParticles();
+  guns.ready.set(slot.weapon,gun);shoot(slot);gun.shots++;gun.next=time+cityGuns[slot.weapon.row][0]/18;
+ }
+ guns.rounds=guns.rounds.filter(round=>{
+  const {w,t1,hit,way,end}=round;
+  if(time>=t1&&!round.landed){
+   // An earlier shot may have opened the way meanwhile.
+   const now=round.hit.solid?round.meet():hit;
+   if(now!==hit&&trace([...round.muzzle,...now.at]).length>end+12){round.aim(now);return true}
+   round.landed=true;
+   // Rubble stops a shot and stays as it is, as in the game.
+   if(hit.solid&&hit.solid.part!=='rubble')scenery.damage.hit(hit.at,hit.solid.part==='ruin'?way:null,w.damage);
+   if(hit.solid!==undefined||hit.city)guns.bursts.push({t:time,pos:hit.at,blast:BLASTS[w.explosion],seed:rnd(guns.bursts.length,time*1000)*1e9|0,scale:1});
+  }
+  return time<t1+1.6;
+ });
+ guns.bursts=guns.bursts.filter(({t,blast})=>time-t<blast.life*3+3);
+ return guns.rounds.length+guns.bursts.length>0;
+}
+// Shots and dust while no battle is on, for drawParticles().
+function stageGuns(){
+ alphaCount=addCount=0;
+ if(!scenery||!guns.rounds.length&&!guns.bursts.length&&!scenery.damage.advance())return;
+ readyParticles();
+ const unused=[];
+ if(flying){
+  for(const e of guns.bursts)burst(e,guns.time-e.t,unused);
+  shotTrails(guns.rounds,guns.time,unused);
+ }
+ scenery.dust();
+}
+
 function ride(){
  X=rider.x;Y=rider.y;Z=rider.z;
  if(!following)return;
@@ -39,8 +100,9 @@ function flightFrame(now){
  if(controls)angle=controls.angle;
  clock=battle.ticks/144;
  ride();
- draw(!paused||keys.size>0||!!drag);
- if(!paused||keys.size)animation=requestAnimationFrame(flightFrame);
+ const shooting=runGuns(dt),falling=scenery?.damage.advance();
+ draw(!paused||keys.size>0||!!drag||shooting||!!falling);
+ if(!paused||keys.size||shooting||falling)animation=requestAnimationFrame(flightFrame);
 }
 function refreshFlight(){
  if(!flying)return;
@@ -82,11 +144,18 @@ function enterFlight(){
  cockpit.hidden=false;
  battle=encounter(height,downtown);
  $(carrier?'valk':'bike').click();pause(matchMedia('(prefers-reduced-motion: reduce)').matches);
- $('follow').focus({preventScroll:true});
+ // Not a button, or Space would press it instead of the trigger.
+ cockpit.focus({preventScroll:true});
+ if(scenery){
+  readyParticles();
+  // About 100 MB of cells. A phone waits for the first shot.
+  if(!window.touchGPU)scenery.damage.wake();
+ }
 }
 $('fly').onclick=enterFlight;
 $('land').onclick=()=>{
  cancelAnimationFrame(animation);keys.clear();drag=null;flying=false;
+ guns.rounds=[];guns.bursts=[];
  document.body.classList.remove('airborne');cockpit.hidden=hangar.hidden=true;city.style.background='';
  [X,Y,Z,angle,tilt,s,fit]=previousView;setMode(previousView[7]);draw();
  $('fly').focus({preventScroll:true});
@@ -119,15 +188,24 @@ function flightKey(e){
  if(key==='escape')$('land').click();
  else if(key==='f'&&!e.repeat)$('follow').click();
  else if(key==='p'&&!e.repeat)$('hold').click();
+ else if(key===' '&&cockpit.classList.contains('armed')&&!e.target.matches?.('button:focus-visible')){
+  e.preventDefault();
+  if(!keys.has(' ')){keys.add(' ');refreshFlight()}
+ }
  else if(/^[wasdqe]$/.test(key)&&!e.repeat){keys.add(key);follow(false)}
 }
-window.addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));
+window.addEventListener('keyup',e=>{
+ // The key would also press the button that was clicked last.
+ if(keys.delete(e.key.toLowerCase())&&e.key===' ')e.preventDefault();
+});
 window.addEventListener('blur',()=>{keys.clear();drag=null});
 window.addEventListener('resize',()=>{if(flying)refreshFlight()});
 for(const button of $('stick').querySelectorAll('button')){
- button.onpointerdown=e=>{button.setPointerCapture(e.pointerId);keys.add(button.dataset.key);follow(false)};
+ button.onpointerdown=e=>{button.setPointerCapture(e.pointerId);keys.add(button.dataset.key);if(button.dataset.key===' ')refreshFlight();else follow(false)};
  button.onlostpointercapture=()=>keys.delete(button.dataset.key);
 }
+// After a press with a pointer, Space is the trigger again and not that button.
+cockpit.addEventListener('click',e=>{if(e.detail&&e.target.closest('button')===document.activeElement)cockpit.focus({preventScroll:true})});
 cockpit.onpointerdown=e=>{
  if(e.target!==cockpit)return;
  cockpit.setPointerCapture(e.pointerId);drag=[e.pointerId,e.clientX,e.clientY,angle,tilt];

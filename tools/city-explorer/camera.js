@@ -82,6 +82,7 @@ function draw(moving=false,scale=1){
  // Each local light costs a loop on every city fragment. The gate lights itself
  // at any distance, so its spill only fades in from 40 to 80 pixels per tile.
  const spill=clamp((32*s-40)/40,0,1);
+ if(!battleOn)stageGuns();
  const lights=battleOn?stageCity():spill?portals.map(({light})=>({...light,intensity:light.intensity*spill})):[];
  sceneLight=cityLight(sunHour,raining,range?.active?[...range.lights,...lights.filter(l=>l.aura)]:lights);
  bakeSun(sceneLight,lastBake);
@@ -96,6 +97,7 @@ function draw(moving=false,scale=1){
  if(tracing()&&!playing&&!queued){queued=true;requestAnimationFrame(cameraFrame)}
  if(!moving)driftMurk();
  if(flying)return;
+ if(scenery?.damage.advance()&&!playing)update();
  ctx.putImageData(mini,0,0);markSites(ctx);ctx.beginPath();
  for(const [i,j] of [[-1,-1],[1,-1],[1,1],[-1,1]]){
   const [x,y]=plane(w*i/2,h*j/2,16);ctx.lineTo(x/8,y/8);
@@ -266,6 +268,11 @@ function drawCity(w,h,pixelWidth,pixelHeight,moving,portals){
    if(reflective)gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
    drawBattle(a,b,t,c,w,h,pixelWidth,pixelHeight);
   }
+  if(!battleOn&&!traced&&alphaCount+addCount){
+   if(reflective)gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
+   gl.disable(gl.CULL_FACE);drawParticles(a,b,t,c,w,h,pixelWidth,pixelHeight,zoom);
+   gl.bindVertexArray(null);gl.enable(gl.CULL_FACE);activeProgram=program;gl.useProgram(program);
+  }
   if(!traced)sealWall();
   if(land)scenery.drawFaint(reflective?sceneFrame:null,pixelWidth,pixelHeight);
  }
@@ -326,7 +333,9 @@ function cameraFrame(now){
 }
 function update(){
  if(flying)return;
- X=clamp(X,0,3200);Y=clamp(Y,0,3200);tilt=clamp(tilt,9*rad,Math.PI/2);
+ // Weapons can be aimed at the ruins, so there the camera follows them past the walls.
+ const [low,high]=range?.active&&scenery?[-6592,9792]:[0,3200];
+ X=clamp(X,low,high);Y=clamp(Y,low,high);tilt=clamp(tilt,9*rad,Math.PI/2);
  // A late motion frame must not replace a full-resolution comparison or settled view.
  clearTimeout(settle);
  if(!queued){queued=true;requestAnimationFrame(cameraFrame)}
@@ -350,12 +359,15 @@ function jump(place){
  if(!picture.hidden){freeAngle=[angle,tilt];angle=45*rad;tilt=30*rad}
  $('go').value='';select(sites?.find(site=>'s'+site.id===place)??null);update();
 }
-// Intersect one screen ray with the same occupied cells that generate the mesh.
-function pick(u,v){
+// Intersect one screen ray with the same occupied cells that generate the mesh. A shot can also be
+// aimed at the ruins and the land around them, where the camera does not go.
+function pick(u,v,far=false){
  const [px,py]=plane(u,v,160),[bx,by]=plane(u,v,0);
  const dx=(px-bx)/160,dy=(py-by)/160,hit=style?0:detailHeight(bx,by,dx,dy);
  const z=pickSurface(bx,by,dx,dy,hit);
- return z?[bx+dx*z,by+dy*z,z]:[...plane(u,v),Z];
+ const end=z&&[bx+dx*z,by+dy*z,z];
+ if(far&&scenery)return scenery.damage.trace([...plane(u,v,700),700],end||[...plane(u,v,0),0])?.at??(end||[...plane(u,v,16),16]);
+ return end||[...plane(u,v),Z];
 }
 function zoom(mult,u=0,v=0){
  const [x,y,z]=pick(u,v);

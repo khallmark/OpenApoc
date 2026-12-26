@@ -124,7 +124,8 @@ before any damage.
 a cell that leans more than three cells from its support, a floor with less than 45% of its area
 left below it, and a part too thin for its height. About three tenths of it becomes rubble. A worker
 builds the changed blocks again, and only those are uploaded. A pointed remnant can still stand
-for a few hits.
+for a few hits. The web City has the same rules in `tools/city-explorer/ruins.js`, and
+`ruins.test.mjs` there holds results of `toronto.cpp`. Change the two together.
 
 The buildings, shore and streets contain information licensed under the
 [Open Government Licence – Toronto](https://open.toronto.ca/open-data-license/): the Toronto

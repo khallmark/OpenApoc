@@ -8,7 +8,7 @@ Choose [Sprites](https://khallmark.github.io/OpenAIpoc/?mode=sprites) for the or
 
 Choose [Twin stacks](https://khallmark.github.io/OpenAIpoc/#57) to see the reconstructed roof. The red and steel panels use the building's sprite colors. Where the stacks hide the roof, the opposite wing or a matching patch fills in the surface.
 
-Select [Fly](https://khallmark.github.io/OpenAIpoc/#fly) to ride a Hoverbike or Valkyrie. Drag to steer, use W/S to move, A/D to turn and Q/E to change altitude. **F** toggles Follow, **P** pauses the encounter and **Esc** returns to the city. **Hangar** lets you rotate and inspect all four craft.
+Select [Fly](https://khallmark.github.io/OpenAIpoc/#fly) to ride a Hoverbike or Valkyrie. Drag to steer, use W/S to move, A/D to turn and Q/E to change altitude. Hold **Space**, or **Fire** on a touch screen, to shoot at the ruins outside the walls. **F** toggles Follow, **P** pauses the encounter and **Esc** returns to the city. **Hangar** lets you rotate and inspect all four craft.
 
 Choose **Jump to → Senate**, then **Battlescape** to explore a Senate mission. Battlescape uses the nearest mapped landmark within three city tiles and defaults to Police Station elsewhere. These are representative Skirmish layouts, not exact interiors fitted to the city footprint. Select **City** or press **Esc** to return to your city camera.
 
@@ -39,6 +39,10 @@ A ruin that hides the city fades to about a fifth, and only where it does. `hidi
 The viewer prepares `scenery.solids` in small batches so the ruins, rubble, decks, supports and trains appear with collision ready. Flights can start before Toronto loads. On the next frame after it arrives, the pilot and patrols check their paths against the new surfaces. If `scenery` stays null, flight keeps the city limits. The energy curtain itself does not block flight.
 
 Add `energy=dome` to the address, as in `?map=1&energy=dome`, to draw the energy as a dome that stands on the outer walls instead of a curtain. Ships pass through it too. Unlike the curtain, it does not open where a city battle breaks a wall.
+
+Shots break the ruins, from the cockpit and from **Weapons**. A building that loses its support comes down with smoke, and its rubble stays until **Restore ruins**, **Reset** in Weapons or another map. Nothing else in the city takes harm from the pilot's guns. `ruins.js` follows the rules of the game's `toronto.cpp` on the same cells, `models/toronto/cells.bin`, in a worker. A hit rebuilds the blocks around it from these cells, 640 units on a side, and `torontoDamage()` in `toronto.js` draws them in place of the simplified ones. `ruins.test.mjs` compares the result with numbers from the game's own code, so change both files together. The worker needs about 100 MB. It starts with a flight or Weapons, and on a touch screen with the first shot.
+
+A piece stops being solid when it breaks loose, and its rubble becomes solid when it lands. A craft that rubble lands on can climb out, and one that touched a wall moves to the nearest free place if the broken wall reaches into it. Rubble itself does not break. Trains, decks and pillars have no cells: a hit takes out the parts within its reach.
 
 The buildings contain information licensed under the [Open Government Licence – Toronto](https://open.toronto.ca/open-data-license/). The tracks and the highway are © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), under the ODbL. The page shows both credits beside the minimap.
 

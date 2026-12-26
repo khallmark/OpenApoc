@@ -78,6 +78,11 @@
       #report{top:max(18px,env(safe-area-inset-top));background:#091929db;clip-path:polygon(0 0,100% 0,calc(100% - 12px) 100%,12px 100%);padding:8px 24px;font-size:13px}
       #report b{color:#ffcd85;margin-right:12px}#gauges{bottom:calc(var(--edge) + 22px);font:600 14px ui-monospace,monospace;color:#aef9fa;padding:8px 16px;background:#031522;border:1px solid #527385;border-radius:4px;box-shadow:0 0 0 5px #091520}
       #manual{bottom:var(--edge);font-size:12px;color:#cedee8;background:#0c1b2b;padding:0 6px}
+      #brittle{position:fixed;z-index:9;left:50%;top:32%;transform:translateX(-50%);max-width:calc(100% - 24px);padding:9px 14px;font-size:13px;color:#ffd3c8;background:#0c1b2bf2;border:1px solid #749cad;border-radius:6px;pointer-events:none}
+      #cockpit:focus{outline:0}#cockpit:not(.armed) :is(#sight,#trigger,#fireHint){display:none}
+      #sight{position:absolute;left:50%;top:50%;width:26px;height:26px;transform:translate(-50%,-50%);border:1.5px solid #aef9fac0;border-radius:50%;box-shadow:0 0 3px #03152299;pointer-events:none}
+      #sight::before{content:"";position:absolute;inset:10px;border-radius:50%;background:#ffcd85}
+      #trigger{align-self:end}#stick #trigger button{width:72px;color:#211409;background:#ffb47c;border-color:#ffd6b5}
       #stick{display:none}#stick button{touch-action:none;width:48px;height:44px;padding:0;background:#0b2138e3;border:1px solid #749cad}
       @media(max-width:920px),(pointer:coarse){#manual{display:none}#gauges{bottom:var(--edge);font-size:12px}#crew{left:8px;right:8px;top:max(8px,env(safe-area-inset-top))}#crew button{padding:0 8px;font-size:12px}#report{top:calc(max(8px,env(safe-area-inset-top)) + 50px);font-size:12px}#stick{display:flex;position:absolute;bottom:calc(var(--edge) + 48px);left:10px;right:10px;justify-content:space-between;pointer-events:none}#stick div{display:grid;gap:3px;pointer-events:auto}}
       @media(max-width:430px){#crew{gap:2px}#crew button{padding:0 5px}#crew .bar{padding:2px}#fly svg{display:none}}
@@ -220,6 +225,7 @@
         </select>
           <button id="all" aria-label="Full city" title="Fit the entire city (Home)">Full city</button>
           <button id="demo" aria-pressed="false" hidden title="Play a tour of the city with your settings">Demo</button>
+          <button id="mend" hidden title="Put the ruins of Toronto back as they were">Restore ruins</button>
           <button id="gatePlay" hidden title="Pause or resume the staged crossing (P)">Pause gate</button>
         </div>
       </div>
@@ -270,7 +276,7 @@
       <b>Drag</b> to pan<span>/</span><b>Right-drag</b> to orbit &amp; tilt<span>/</span><b>Scroll</b> to
       zoom<span>/</span><b>Double-click</b> to focus<span>/</span><b>F</b> to compare
     </div>
-    <div id="cockpit" hidden aria-label="First-person flight. Drag to steer, W and S to move, A and D to turn, Q and E to descend and climb. Escape exits.">
+    <div id="cockpit" hidden tabindex="-1" aria-label="First-person flight. Drag to steer, W and S to move, A and D to turn, Q and E to descend and climb. Space fires at the ruins around the city. Escape exits.">
       <svg viewBox="0 0 1200 700" preserveAspectRatio="none" aria-hidden="true">
         <defs>
           <linearGradient id="steel" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#65889f"/><stop offset=".2" stop-color="#344a60"/><stop offset="1" stop-color="#0c192b"/></linearGradient>
@@ -297,6 +303,7 @@
         <path d="M267 704 420 634 489 616H711L780 634 933 704Z" fill="#0c1b2b"/>
         <path d="M376 668 441 637M824 668 759 637" stroke="#6ce2f8" stroke-width="6"/>
       </svg>
+      <div id="sight" aria-hidden="true"></div>
       <section id="crew">
         <div class="bar"><button id="bike" aria-pressed="true">Hoverbike</button><button id="valk" aria-pressed="false">Valkyrie</button></div>
         <div class="bar"><button id="follow" aria-pressed="true" title="Follow the simulated battle (F)">Follow</button><button id="hold">Pause</button><button id="land" title="Return to city view (Esc)">Exit</button></div>
@@ -312,10 +319,11 @@
         </select></label>
         <label id="deviceLabel" hidden>Extra device<select id="device" aria-label="Extra device on every craft"><option value="">None</option></select></label>
       </div>
-      <div id="stick"><div><button data-key="w">Go</button><button data-key="s">Back</button></div><div><button data-key="e">Up</button><button data-key="q">Down</button></div></div>
+      <div id="stick"><div><button data-key="w">Go</button><button data-key="s">Back</button></div><div id="trigger"><button data-key=" ">Fire</button></div><div><button data-key="e">Up</button><button data-key="q">Down</button></div></div>
       <div id="gauges"></div>
-      <div id="manual">Drag to steer · W/S move · A/D turn · Q/E altitude · F follow · Esc exit</div>
+      <div id="manual">Drag to steer · W/S move · A/D turn · Q/E altitude<span id="fireHint"> · Space fire</span> · F follow · Esc exit</div>
     </div>
+    <div id="brittle" role="status" hidden>The ruins could not load, so they do not break yet. Fire again in a moment.</div>
     <div id="hangar" hidden>
       <nav aria-label="Inspect craft">
         <div class="bar" id="fleet">
@@ -370,6 +378,7 @@
        if(destinations.models){
         const {mountCity}=await import('./playground/city.js');
         range=mountCity({canvas:city,instances,worldVertices,pick,pose,mount,bearing,trace,fittings,damageScene,weapon,
+         ruins:()=>scenery?.damage,
          lend:(...loan)=>remastered?.lend(...loan),library:()=>!!remastered,
          view:()=>({X,Y,Z,angle,tilt,s}),
          focus:(x,y,z,zoom)=>{
@@ -380,10 +389,12 @@
          enter:()=>{
           if(flying)$('land').click();
           modes[0].click();closeBattle();openFleet();
+          if(!window.touchGPU)scenery?.damage.wake();
           if(lightingPass){$('passes').selectedIndex=0;$('passes').onchange()}
          },
          show:(next,t)=>{
-          if(scene!==next){closeBattle(true);scene=next}
+          if(scene!==next){closeBattle(true);scene=next;scenery?.damage.keep()}
+          scenery?.damage.stage(next?.ruins?.filter(hit=>hit.t<=t)??[]);
           battleOn=!!next;battleT=t;intact=false;cameraName='free';update();
          }});
         for(const button of [...modes,$('battle'),$('fly')])

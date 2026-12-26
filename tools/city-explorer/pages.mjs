@@ -201,7 +201,9 @@ if(alienPicture)page=page.replace('const alienPicture=false','const alienPicture
 if(!sprites)page=page.replace(/<button id="(sprites|compare)"[^>]*>[^<]*<\/button\s*>/g,'');
 for(const name of ['geometry','lighting','renderer','craft','physics','flight','sprites','reflections','murk','storm','battle','portals','sites','camera'])page=page.replace(`/*${name}*/`,()=>source(`${name}.js`));
 files.set('models/curtain.glb',readFileSync(new URL('models/curtain.glb',import.meta.url)));
-files.set('wasteland.js',source('wasteland.js'));
+for(const file of ['wasteland.js','ruins.js'])files.set(file,source(file));
+// The cells of the ruins, for ruins.js. The game reads the same file.
+files.set('models/toronto/cells.bin',readFileSync(new URL('scenes/toronto.bin',import.meta.url)));
 for(const file of ['shared','map-1','map-2','map-3','map-4','map-5'])files.set(`models/toronto/${file}.glb`,readFileSync(new URL(`models/toronto/${file}.glb`,import.meta.url)));
 if(/atob\(|CITY_CATALOG|CITY_MAPS|class="source"|\/\*private\*\//.test(page))throw Error('Unexpected source in public build');
 addPage('',page,'X-COM: Apocalypse | Explore Mega-Primus in 3D',

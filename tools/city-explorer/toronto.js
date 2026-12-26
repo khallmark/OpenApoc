@@ -9,12 +9,14 @@ layout(location=0) in vec3 corner;
 layout(location=1) in vec2 land;
 layout(location=2) in vec2 track;
 uniform int outside;
+uniform float sunk; // how far falling ruins have come down
 out vec3 world,reach;
 out vec2 uv;
 out float open;
 flat out vec4 tile;
 void main(){
  world=outside==1?corner:vec3(1600.,1600.,16.)+corner*.25;
+ world.z-=sunk;
  uv=track/16.;open=land.x/255.;tile=vec4(0.,-3.,land.y,0.);
  if(outside==3){
   // Along the light, for ruinDepth.
@@ -156,38 +158,46 @@ async function readToronto(path,decoder){
   }
   const parts=primitives.map(p=>({part:p.extras.part,first:(file.accessors[p.indices].byteOffset??0)/4,n:file.accessors[p.indices].count}));
   const [x,y,radius,high]=extras?.area??[0,0,1e5,1e3];
-  layer.groups.push({x:1600+x,y:1600+y,radius,high:16+high,first:parts[0].first,n:parts.reduce((n,p)=>n+p.n,0),parts});
+  layer.groups.push({block:extras?.block,x:1600+x,y:1600+y,radius,high:16+high,first:parts[0].first,n:parts.reduce((n,p)=>n+p.n,0),parts});
  }
  return {layers:[...layers.values()],image};
 }
 
-// Everything that stops a craft, for physics.js. Tracks and streets lie on the ground.
+// One mesh of a layer that stops a craft.
+function torontoSolid(part,{corners,stride,indices},first,n){
+ const from=indices.subarray(first,first+n),seen=new Map(),points=[],own=new Uint32Array(n);
+ const raw=new Int16Array(corners.buffer),step=stride/2,low=[1e9,1e9,1e9],high=[-1e9,-1e9,-1e9];
+ for(let i=0;i<n;i++){
+  let id=seen.get(from[i]);
+  if(id===undefined){
+   id=seen.size;seen.set(from[i],id);
+   for(let j=0;j<3;j++){
+    const v=raw[from[i]*step+j],at=[1600,1600,16][j]+v*.25;
+    points.push(v);low[j]=Math.min(low[j],at);high[j]=Math.max(high[j],at);
+   }
+  }
+  own[i]=id;
+ }
+ return {part,low,high,positions:Int16Array.from(points),indices:own,origin:[1600,1600,16],scale:.25};
+}
+// The same for some quads of a road, a track or a train.
+function lineSolid(part,layer,quads){
+ const indices=Uint32Array.from(quads.flatMap(i=>[...layer.indices.subarray(i,i+6)]));
+ return {...torontoSolid(part,{...layer,indices},0,indices.length),layer,quads};
+}
+// Everything that stops a craft, for physics.js. Tracks and streets lie on the ground. The ruins of
+// each group stay with it. Returns what runs across the whole land, with where each mesh keeps its
+// quads in the layer, so that a hit can take some out.
 async function torontoSolids(layers){
  const solids=[];
  let start=performance.now();
- function add(part,{corners,stride,indices},first,n){
-  const from=indices.subarray(first,first+n),seen=new Map(),points=[],own=new Uint32Array(n);
-  const raw=new Int16Array(corners.buffer),step=stride/2,low=[1e9,1e9,1e9],high=[-1e9,-1e9,-1e9];
-  for(let i=0;i<n;i++){
-   let id=seen.get(from[i]);
-   if(id===undefined){
-    id=seen.size;seen.set(from[i],id);
-    for(let j=0;j<3;j++){
-     const v=raw[from[i]*step+j],at=[1600,1600,16][j]+v*.25;
-     points.push(v);low[j]=Math.min(low[j],at);high[j]=Math.max(high[j],at);
-    }
-   }
-   own[i]=id;
-  }
-  solids.push({part,low,high,positions:Int16Array.from(points),indices:own,origin:[1600,1600,16],scale:.25});
- }
- for(const layer of layers)for(const {parts} of layer.groups)for(const {part,first,n} of parts){
+ for(const layer of layers)for(const group of layer.groups)for(const {part,first,n} of group.parts){
   if(performance.now()-start>=4){
    if(globalThis.scheduler?.yield)await scheduler.yield();
    else await new Promise(resolve=>setTimeout(resolve,0));
    start=performance.now();
   }
-  if(part==='ruin'||part==='rubble'){add(part,layer,first,n);continue}
+  if(part==='ruin'||part==='rubble'){(group.solids??=[]).push(torontoSolid(part,layer,first,n));continue}
   const name={road:'deck',concrete:'support',train:'train'}[part];
   if(!name)continue;
   // These run across the whole land. Split them, so that each has useful bounds.
@@ -196,11 +206,222 @@ async function torontoSolids(layers){
    const v=layer.indices[i]*step,quad=layer.indices.subarray(i,i+6);
    if(name==='deck'&&Math.max(...quad.map(q=>raw[q*step+2]))<=4)continue;
    const key=(raw[v]>>11)*64+(raw[v+1]>>11);
-   (cells.get(key)??cells.set(key,[]).get(key)).push(...quad);
+   (cells.get(key)??cells.set(key,[]).get(key)).push(i);
   }
-  for(const indices of cells.values())add(name,{...layer,indices:Uint32Array.from(indices)},0,indices.length);
+  for(const quads of cells.values())solids.push(lineSolid(name,layer,quads));
  }
  return solids;
+}
+
+// Where a line first meets one of these meshes, or null.
+function meetSolids(solids,from,to){
+ const way=to.map((v,i)=>v-from[i]);
+ let best=1,met=null;
+ for(const solid of solids){
+  const {low,high,positions:p,indices,origin,scale}=solid;
+  let near=0,far=best;
+  for(let i=0;i<3&&near<=far+1e-7;i++){
+   if(!way[i]){if(from[i]<low[i]||from[i]>high[i])far=-1;continue}
+   const a=(low[i]-from[i])/way[i],b=(high[i]-from[i])/way[i];
+   near=Math.max(near,Math.min(a,b));far=Math.min(far,Math.max(a,b));
+  }
+  if(near>far+1e-7)continue;
+  // In the mesh's own units. Most triangles are nowhere near this part of the line.
+  const [ox,oy,oz]=from.map((v,i)=>(v-origin[i])/scale),[dx,dy,dz]=way.map(v=>v/scale);
+  const x0=ox+dx*near,x1=ox+dx*far,y0=oy+dy*near,y1=oy+dy*far;
+  const left=Math.min(x0,x1)-1,right=Math.max(x0,x1)+1,top=Math.min(y0,y1)-1,bottom=Math.max(y0,y1)+1;
+  for(let i=0;i<indices.length;i+=3){
+   const u=3*indices[i],v=3*indices[i+1],w=3*indices[i+2],x=p[u],y=p[u+1],z=p[u+2];
+   if(x<left&&p[v]<left&&p[w]<left||x>right&&p[v]>right&&p[w]>right||
+      y<top&&p[v+1]<top&&p[w+1]<top||y>bottom&&p[v+1]>bottom&&p[w+1]>bottom)continue;
+   const ax=p[v]-x,ay=p[v+1]-y,az=p[v+2]-z,bx=p[w]-x,by=p[w+1]-y,bz=p[w+2]-z;
+   const px=dy*bz-dz*by,py=dz*bx-dx*bz,pz=dx*by-dy*bx,det=ax*px+ay*py+az*pz;
+   if(Math.abs(det)<1e-8)continue;
+   const tx=ox-x,ty=oy-y,tz=oz-z,a=(tx*px+ty*py+tz*pz)/det;
+   if(a<0||a>1)continue;
+   const qx=ty*az-tz*ay,qy=tz*ax-tx*az,qz=tx*ay-ty*ax,b=(dx*qx+dy*qy+dz*qz)/det;
+   if(b<0||a+b>1)continue;
+   const t=(bx*qx+by*qy+bz*qz)/det;
+   if(t>=0&&t<best){best=t;met=solid}
+  }
+ }
+ return met&&{at:from.map((v,i)=>v+way[i]*best),t:best,solid:met};
+}
+
+// What shots do to the ruins. ruins.js works it out in a worker, on the game's own cells, and sends
+// back the surfaces of each block that changed. They then stand in for the group of that block.
+function torontoDamage(layers,lines){
+ const blocks=new Map(),added={groups:[]},own=new Set(),falls=[],landing=[],puffs=[],shaded=[],cut=[];
+ const order=gl.createBuffer();
+ let room=0,worker,retry=0,round=0,kept=[],staged=[],sent=[],standing=lines,solids;
+ // A block is 640 units wide. Past 3072 from the middle the cells are twice as large, and so is it.
+ function blockOf({solids}){
+  const [low,high]=[Math.min,Math.max].map((pick,k)=>[0,1].map(i=>pick(...solids.map(s=>(k?s.high:s.low)[i]))));
+  const l=+(Math.max(...low.map(v=>1600-v),...high.map(v=>v-1600))>3080);
+  return [l,...low.map((v,i)=>Math.floor((v+high[i])/2/(640<<l))*4)];
+ }
+ for(const {groups} of layers)for(const group of groups)if(group.solids)blocks.set(String(group.block??blockOf(group)),group);
+ layers.push(added);
+ function publish(){solids=[...standing,...layers.flatMap(({groups})=>groups.flatMap(group=>group.solids??[]))]}
+ publish();
+ // Draw once more, also when a flight is paused.
+ function show(){if(!flying)update();else if(paused&&!keys.size)refreshFlight()}
+
+ function upload(corners,array=gl.createVertexArray(),buffer=gl.createBuffer()){
+  const n=corners.length/16;
+  gl.bindVertexArray(array);
+  gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,corners,gl.DYNAMIC_DRAW);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,order);
+  if(n>room){
+   room=Math.ceil(n*1.25);
+   const list=new Uint32Array(6*room);
+   for(let i=0;i<room;i++)list.set([4*i,4*i+1,4*i+2,4*i,4*i+2,4*i+3],6*i);
+   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,list,gl.STATIC_DRAW);
+  }
+  gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,3,gl.SHORT,false,8,0);
+  gl.enableVertexAttribArray(1);gl.vertexAttribPointer(1,2,gl.UNSIGNED_BYTE,false,8,6);
+  gl.bindVertexArray(null);
+  return {array,buffer,n};
+ }
+ function settleRubble(now){
+  const down=landing.filter(({due})=>due<=now);
+  for(const {group,rubble} of down)group.solids=[...group.solids.filter(({part})=>part!=='rubble'),...rubble];
+  if(down.length)landing.splice(0,landing.length,...landing.filter(l=>!down.includes(l)));
+  return down.length>0;
+ }
+ function release({array,buffer}){gl.deleteVertexArray(array);gl.deleteBuffer(buffer)}
+ function replace({key,corners,area,solids},due){
+  let group=blocks.get(key);
+  // Rubble can roll into a block that had nothing.
+  if(!group){group={...area,first:0,n:0,parts:[],solids:[]};blocks.set(key,group);added.groups.push(group)}
+  group.whole??={x:group.x,y:group.y,radius:group.radius,high:group.high,solids:group.solids};
+  shaded.push({...group.whole,radius:group.whole.radius+16});
+  group.own=upload(corners,group.own?.array,group.own?.buffer);own.add(group);
+  if(corners.length)Object.assign(group,area);
+  // What breaks loose stops nothing from then on, and its rubble does once it has landed.
+  const of=(list,rubble)=>list.filter(({part})=>(part==='rubble')===rubble);
+  group.solids=[...of(solids,false),...of(group.solids,true)];
+  landing.push({group,rubble:of(solids,true),due:Math.max(due,landing.findLast(l=>l.group===group)?.due??0)});
+ }
+ // Trains and what stands on pillars have no cells. A hit takes out whole pieces.
+ function cutLines({at,power}){
+  const reach=5+.22*power;
+  standing=standing.flatMap(solid=>{
+   if(at.some((v,i)=>v<solid.low[i]-reach||v>solid.high[i]+reach))return [solid];
+   const {layer,part}=solid,raw=new Int16Array(layer.corners.buffer),step=layer.stride/2;
+   const left=solid.quads.filter(i=>{
+    const first=Math.min(...layer.indices.subarray(i,i+6)),corner=k=>[0,1,2].map(j=>raw[(first+k)*step+j]);
+    if(part!=='train'&&Math.max(...[0,1,2,3].map(k=>corner(k)[2]))<=24)return true;
+    // The nearest point of a piece, which is nearly a rectangle.
+    const a=corner(0),p=at.map((v,j)=>(v-[1600,1600,16][j])*4-a[j]),gap=[...p];
+    for(const k of [1,3]){
+     const side=corner(k).map((v,j)=>v-a[j]),dot=(u,v)=>u[0]*v[0]+u[1]*v[1]+u[2]*v[2];
+     const along=clamp(dot(p,side)/Math.max(dot(side,side),1e-6),0,1);
+     side.forEach((v,j)=>{gap[j]-=v*along});
+    }
+    return Math.hypot(...gap)>reach*4;
+   });
+   if(left.length===solid.quads.length)return [solid];
+   gl.bindVertexArray(layer.vao);
+   for(const i of solid.quads)if(!left.includes(i)){gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER,4*i,new Uint32Array(6));cut.push([layer,i])}
+   gl.bindVertexArray(null);
+   const [x,y]=at;shaded.push({x,y,radius:reach+64,high:solid.high[2]});
+   return left.length?[lineSolid(part,layer,left)]:[];
+  });
+ }
+ function mend(){
+  round++;
+  for(const group of own){release(group.own);delete group.own;Object.assign(group,group.whole)}
+  for(const {group,...piece} of falls)release(piece);
+  for(const [layer,i] of cut){gl.bindVertexArray(layer.vao);gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER,4*i,layer.indices.subarray(i,i+6))}
+  gl.bindVertexArray(null);
+  // More than castRuins() does one by one.
+  shaded.length=9;shaded.fill(null);
+  for(const list of [falls,landing,puffs,cut])list.length=0;
+  own.clear();sent=[];standing=lines;publish();show();
+ }
+ function wake(){
+  if(worker||performance.now()<retry)return;
+  const fail=reason=>{
+   worker.terminate();worker=null;retry=performance.now()+10000;
+   $('brittle').hidden=false;setTimeout(()=>{$('brittle').hidden=true},8000);
+   console.warn('The ruins cannot break.',reason);
+  };
+  worker=new Worker('./ruins.js',{type:'module'});
+  worker.onerror=e=>fail(e.message);
+  worker.onmessage=({data})=>{
+   if(data.failed)return fail(data.failed);
+   if(data.ready||data.round!==round)return;
+   const now=performance.now()/1000;
+   if(data.smoke)puffs.push({...data.smoke,since:now,seed:puffs.length+Math.round(data.smoke.at[0]*7)});
+   else{
+    const due=now+Math.sqrt(Math.max(0,...data.falls.map(({area})=>area.high-16))/75);
+    for(const block of data.blocks)replace(block,due);
+    for(const {key,corners,area} of data.falls)falls.push({...upload(corners),group:blocks.get(key),height:area.high-16,since:now,drop:0});
+    settleRubble(now);publish();
+   }
+   show();
+  };
+  worker.postMessage({cells:new URL('models/toronto/cells.bin',document.baseURI).href,open:Uint8Array.from(outside)});
+  if(sent.length)strike(sent);
+ }
+ // Hits that are `past` leave their damage without a collapse to watch.
+ function strike(hits,past=false){worker.postMessage({round,hits:hits.map(({at,way,power})=>({at,way,power,past}))})}
+ // The ruins follow from the list of hits. Send what is new, or start again when some are gone.
+ function sync(){
+  const all=[...kept,...staged];
+  const past=sent.length>all.length||sent.some((hit,i)=>hit!==all[i]);
+  if(past)mend();
+  const next=all.slice(sent.length);
+  sent=all;$('mend').hidden=!all.length;
+  if(!next.length)return;
+  if(worker)strike(next,past);else wake();
+  next.forEach(cutLines);
+  publish();
+ }
+ return {
+  own,falls,shaded,wake,
+  get solids(){return solids},
+  get hits(){return sent.length},
+  /** The first thing on the way: a mesh of `solids`, or the bare land without one. Null if none. */
+  trace(from,to){
+   const met=meetSolids(solids,from,to),t=(16-from[2])/(to[2]-from[2]);
+   if(!(t>=0&&t<(met?.t??1)))return met;
+   const at=from.map((v,i)=>v+(to[i]-v)*t);
+   // The city has a ground of its own.
+   return at[0]>=0&&at[1]>=0&&at[0]<3200&&at[1]<3200?met:{at,t,solid:null};
+  },
+  /** Break what is around `at`. `way` is the direction of the shot, for a surface that has cells. */
+  hit(at,way,power){if(power>0){kept.push({at,way,power});sync()}},
+  /** The hits of a staged shot up to now. They go again when its clock runs back, until keep(). */
+  stage(hits){if(hits.length!==staged.length||hits.some((hit,i)=>hit!==staged[i])){staged=hits;sync()}},
+  keep(){kept.push(...staged);staged=[]},
+  restore(){kept=[];staged=[];sync()},
+  /** Move what falls. Returns whether the picture changed, also when the last piece has landed. */
+  advance(){
+   const now=performance.now()/1000,moving=falls.length+landing.length+puffs.length>0;
+   for(let i=falls.length;i-->0;){
+    const piece=falls[i];
+    piece.drop=75*(now-piece.since)**2;
+    if(piece.drop>piece.height){release(piece);falls.splice(i,1)}
+   }
+   if(settleRubble(now))publish();
+   while(puffs.length&&now-puffs[0].since>9)puffs.shift();
+   return moving;
+  },
+  /** The dust of what comes down, for drawParticles(). */
+  dust(){
+   const now=performance.now()/1000;
+   for(const {at:[x,y,z],radius,since,seed} of puffs)for(let i=0;i<30;i++){
+    const age=now-since-rnd(seed,i)*.8,life=5+3*rnd(seed,i,1);
+    if(age<0||age>life)continue;
+    const turn=i/30*6.2832+rnd(seed,i,2),reach=4+radius*(.7+.5*rnd(seed,i,3))+age*9*(1-age/16),foot=18+age*(1+3*rnd(seed,i,5));
+    // A third hangs where the ruin broke, and the rest comes down with it.
+    const high=i%3?Math.max(foot,z-75*age*age):z+age*4;
+    sprite(false,[x+Math.cos(turn)*reach,y+Math.sin(turn)*reach,high],6+radius*.12+age*4,4,i%3?[.5,.46,.41]:[.3,.28,.26],.6*(1-age/life)*Math.min(1,age*3),6,0,i,rnd(seed,i,4)*6);
+   }
+  }
+ };
 }
 
 async function loadToronto(){
@@ -281,18 +502,28 @@ async function loadToronto(){
   return low<48&&near[3*(j*100+i)];
  }));
 
- function drawGroups(shown){
+ // What is on its way down needs the place of `sunk` in the shader. It casts no shadow.
+ function drawGroups(shown,sunk){
   let triangles=0;
-  for(const {vao,groups} of layers){
+  for(const {vao,groups} of layers)if(vao){
    gl.bindVertexArray(vao);
    let first=-1,end;
    const flush=()=>{if(first>=0){gl.drawElements(gl.TRIANGLES,end-first,gl.UNSIGNED_INT,first*4);triangles+=(end-first)/3}first=-1};
    for(const group of groups){
-    if(!shown(group)){flush();continue}
+    if(group.own||!shown(group)){flush();continue}
     if(first<0)first=group.first;
     end=group.first+group.n;
    }
    flush();
+  }
+  for(const group of damage.own)if(shown(group)){
+   gl.bindVertexArray(group.own.array);gl.drawElements(gl.TRIANGLES,6*group.own.n,gl.UNSIGNED_INT,0);triangles+=2*group.own.n;
+  }
+  if(sunk&&damage.falls.length){
+   for(const {array,n,group,drop} of damage.falls)if(shown(group)){
+    gl.uniform1f(sunk,drop);gl.bindVertexArray(array);gl.drawElements(gl.TRIANGLES,6*n,gl.UNSIGNED_INT,0);triangles+=2*n;
+   }
+   gl.uniform1f(sunk,0);
   }
   return triangles;
  }
@@ -318,23 +549,47 @@ async function loadToronto(){
   gl.bindFramebuffer(gl.READ_FRAMEBUFFER,from);gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,to);
   gl.blitFramebuffer(0,0,w,h,0,0,w,h,gl.DEPTH_BUFFER_BIT,gl.NEAREST);
  }
+ // Where the light from the top of a group meets the ground, with the group itself.
+ const foot=({x,y,radius,high},[a,b])=>{
+  const [i,j]=[a,b].map(v=>(high-16)*v);
+  return [x-radius-Math.max(0,i),y-radius-Math.max(0,j),x+radius-Math.min(0,i),y+radius-Math.min(0,j)];
+ };
  let cast;
  function castRuins(toSun){
-  if(String(toSun)===cast)return;
-  cast=String(toSun);
+  const {shaded}=damage;
+  if(String(toSun)===cast&&!shaded.length)return;
+  // After a hit only the shadows around it change.
+  const areas=String(toSun)!==cast||shaded.length>8?[null]:shaded.map(area=>foot(area,toSun));
+  cast=String(toSun);shaded.length=0;
+  // A group that changed can hide more of the city, or less.
+  hidingFrom=undefined;
   const target=gl.getParameter(gl.FRAMEBUFFER_BINDING),area=gl.getParameter(gl.VIEWPORT);
   gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,null);
-  gl.bindFramebuffer(gl.FRAMEBUFFER,frame);gl.viewport(0,0,size,size);gl.clear(gl.DEPTH_BUFFER_BIT);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,frame);gl.viewport(0,0,size,size);
   gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(1.5,4);
   gl.useProgram(shadow.shader);gl.uniform3fv(shadow.at('toSun'),toSun);gl.uniform1i(shadow.at('outside'),3);
-  drawGroups(()=>true);
+  for(const area of areas){
+   if(area){
+    const [x,y,X,Y]=area.map(v=>((v-1600)/8192+.5)*size);
+    gl.enable(gl.SCISSOR_TEST);gl.scissor(Math.floor(x)-2,Math.floor(y)-2,Math.ceil(X-x)+5,Math.ceil(Y-y)+5);
+   }
+   gl.clear(gl.DEPTH_BUFFER_BIT);
+   drawGroups(group=>{
+    if(!area)return true;
+    const [x,y,X,Y]=foot(group,toSun);
+    return x<area[2]+8&&X>area[0]-8&&y<area[3]+8&&Y>area[1]-8;
+   });
+  }
+  gl.disable(gl.SCISSOR_TEST);
   gl.disable(gl.POLYGON_OFFSET_FILL);gl.bindFramebuffer(gl.FRAMEBUFFER,target);gl.viewport(...area);
  }
  // Publish the drawing and collision geometry together. Flight may already
  // be running, so keep mesh preparation out of the first motion step.
- const solidsForFlight=await torontoSolids(layers);
+ const damage=torontoDamage(layers,await torontoSolids(layers));
  return {
-  solids:solidsForFlight,drawn:0,
+  damage,drawn:0,
+  get solids(){return damage.solids},
+  dust:damage.dust,
   /** Draw the land into the picture of the city. `view` has the camera and what drawCity() can see. */
   draw({basis,scale,visible,inView,runs,dusk}){
    // As drawPatrol() and stormSky() paint it.
@@ -361,12 +616,12 @@ async function loadToronto(){
    if(flying)hiders=hidingFrom=undefined;else findHiders(basis);
    const plain=group=>!hiders?.has(group)&&shown(group);
    this.faint=hiders?.size?group=>hiders.has(group)&&shown(group):null;
-   drawGroups(plain);
-   if(this.faint){gl.useProgram(veilDepth.shader);gl.uniform1i(veilDepth.at('thin'),0);drawGroups(this.faint)}
+   drawGroups(plain,land.at('sunk'));
+   if(this.faint){gl.useProgram(veilDepth.shader);gl.uniform1i(veilDepth.at('thin'),0);drawGroups(this.faint,veilDepth.at('sunk'))}
    gl.colorMask(true,true,true,true);gl.disable(gl.POLYGON_OFFSET_FILL);
-   if(this.faint){gl.useProgram(veil.shader);gl.uniform1i(veil.at('thin'),0);this.drawn=drawGroups(this.faint)}else this.drawn=0;
+   if(this.faint){gl.useProgram(veil.shader);gl.uniform1i(veil.at('thin'),0);this.drawn=drawGroups(this.faint,veil.at('sunk'))}else this.drawn=0;
    gl.useProgram(land.shader);
-   this.drawn+=drawGroups(plain);
+   this.drawn+=drawGroups(plain,land.at('sunk'));
    gl.uniform1i(land.at('outside'),1);
    gl.bindVertexArray(ground);gl.drawArrays(gl.TRIANGLES,0,flying?cells.length/3:around);
    gl.useProgram(dry.shader);gl.bindVertexArray(detailVAO);
@@ -397,11 +652,11 @@ async function loadToronto(){
    gl.activeTexture(gl.TEXTURE0);gl.disable(gl.CULL_FACE);
    gl.useProgram(veilDepth.shader);gl.uniform1i(veilDepth.at('thin'),1);
    gl.colorMask(false,false,false,false);gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(1,4);
-   drawGroups(this.faint);
+   drawGroups(this.faint,veilDepth.at('sunk'));
    gl.colorMask(true,true,true,true);gl.disable(gl.POLYGON_OFFSET_FILL);
    gl.useProgram(veil.shader);gl.uniform1i(veil.at('thin'),1);
    gl.enable(gl.BLEND);gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ZERO,gl.ONE);
-   drawGroups(this.faint);
+   drawGroups(this.faint,veil.at('sunk'));
    gl.disable(gl.BLEND);gl.bindVertexArray(null);gl.enable(gl.CULL_FACE);
    if(buffer){keepDepth(behind,buffer,w,h);gl.bindFramebuffer(gl.FRAMEBUFFER,buffer)}
    if(surfaceLook?.numbers){gl.activeTexture(gl.TEXTURE15);gl.bindTexture(gl.TEXTURE_2D,surfaceLook.numbers);gl.activeTexture(gl.TEXTURE0)}
@@ -413,6 +668,12 @@ async function loadToronto(){
 let scenery=null;
 const sceneryLoaded=sites?Promise.resolve():loadToronto().then(land=>{
  scenery=land;
+ // A shot on the clock of Weapons would break them again.
+ $('mend').onclick=()=>range?.active?range.reset():land.damage.restore();
+ // The guns of a flight wait for these.
+ Promise.all([import('./playground/city.js'),import('./playground/ordnance.js')]).then(([shots,rates])=>{
+  meetCity=shots.firstSurface;({cityGuns}=rates);if(flying)refreshFlight();
+ });
  const credit=document.createElement('small');credit.id='credit';
  credit.innerHTML='Ruins contain information licensed under the <a href="https://open.toronto.ca/open-data-license/">Open Government Licence – Toronto</a>. Tracks and highway © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>.';
  document.querySelector('footer aside').after(credit);

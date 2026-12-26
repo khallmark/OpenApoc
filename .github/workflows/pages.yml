@@ -35,12 +35,12 @@ jobs:
       - name: Verify runtime artwork and build all three viewers
         working-directory: tools/city-explorer
         run: node pages.mjs scenes _site
-      - name: Test settings across maps
-        # This tour loads all three viewers. Give it the software renderer to itself.
+      - name: Test settings and ruins across maps
+        # These load every map. Give each the software renderer to itself.
         working-directory: tools/city-explorer
         env:
           CHROMIUM: /usr/bin/google-chrome
-        run: node --test settings.test.mjs
+        run: node --test settings.test.mjs && node --test ruins.test.mjs
       - name: Test the viewers
         # After the build, which downloads the full ground maps for the slope tests.
         working-directory: tools/city-explorer
