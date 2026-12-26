@@ -174,7 +174,9 @@ vec3 ruin(vec3 n,float pixel){
    float f=fract(high/5.),soft=.04+.08*pixel,column=abs(fract(along/11.)-.5);
    float slab=max(1.-smoothstep(.17,.17+soft,min(f,1.-f)*1.6),1.-smoothstep(.07,.07+soft,column));
    if(tower)return vec3(.38,.365,.335);
-   return mix(vec3(.075,.066,.058)+.07*drift(vec2(along/5.,high/3.)),vec3(.38,.355,.31)*(.75+.4*grit),slab);
+   vec3 floors=mix(vec3(.075,.066,.058)+.07*drift(vec2(along/5.,high/3.)),vec3(.38,.355,.31)*(.75+.4*grit),slab);
+   // From afar they are only a darker wall. Bare stripes of a few pixels would look like static.
+   return mix(vec3(.245,.222,.19)*(.8+.4*drift(vec2(along/19.,high/13.))),floors,clamp(1.5-pixel/1.5,0.,1.));
   }
   if(kind<2.5)return mix(vec3(.36,.335,.29),vec3(.31,.21,.145),.6*smoothstep(.5,.9,drift(world.xy/9.)))*(.68+.5*grit);
   if(dome){
@@ -201,7 +203,7 @@ vec3 ruin(vec3 n,float pixel){
   top=mix(top,metal,plant*inside);
   // Where the deck fell in, its beams cross the dark.
   float fallen=drift(world.xy/29.+41.)+.22*(mix(.5,drift(world.xy/6.),shown(6.,pixel))-.5);
-  float pit=smoothstep(.765,.785+pixel*.08,fallen),rim=smoothstep(.72,.765,fallen)*(1.-pit);
+  float pit=smoothstep(.765,.785+pixel*.025,fallen),rim=smoothstep(.72,.765,fallen)*(1.-pit)*sharp;
   vec2 beam=abs(fract(world.xy/vec2(4.,16.))-.5);
   vec3 below=mix(vec3(.10,.09,.08)*(.7+.7*grit),vec3(.27,.16,.105),max(step(.40,beam.x),step(.46,beam.y))*sharp);
   top=mix(top*(1.+.35*rim),below,pit);
