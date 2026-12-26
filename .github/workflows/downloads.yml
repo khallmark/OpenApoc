@@ -89,9 +89,24 @@ jobs:
           name: data
       - name: Package
         run: |
-          tar -xzf data.tar.gz -C "$RUNNER_TEMP"
-          tools/downloads/package.sh windows build "$(cygpath "$RUNNER_TEMP")/data" kit OpenApoc-Windows
+          temp="$(cygpath "$RUNNER_TEMP")"
+          tar -xzf data.tar.gz -C "$temp"
+          tools/downloads/package.sh windows build "$temp/data" kit OpenApoc-Windows
           zip -qr OpenApoc-Windows.zip OpenApoc-Windows
+      - name: Start the programs without MSYS2
+        shell: pwsh
+        working-directory: OpenApoc-Windows
+        run: |
+          $env:PATH = "$env:SystemRoot\System32"
+          $game = Start-Process .\OpenApoc.exe --help -PassThru
+          if (!$game.WaitForExit(60000) -or $game.ExitCode -lt 0) { throw "OpenApoc.exe: $($game.ExitCode)" }
+          $launcher = Start-Process .\OpenApoc_Launcher.exe -PassThru
+          if ($launcher.WaitForExit(15000)) { throw "OpenApoc_Launcher.exe: $($launcher.ExitCode)" }
+          $launcher.Kill()
+          & prepare-battles\python\python.exe -c 'import ctypes, os; os.add_dll_directory(os.getcwd()); ctypes.CDLL(os.path.abspath("data/mods/live3d/tiles.dll"))'
+          if ($LASTEXITCODE) { throw 'tiles.dll does not load' }
+          & prepare-battles\bin\node.exe --version
+          if ($LASTEXITCODE) { throw 'Node does not start' }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: OpenApoc-Windows

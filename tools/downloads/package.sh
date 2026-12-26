@@ -51,8 +51,8 @@ windows)
 	windeployqt6 --no-translations --no-opengl-sw --no-compiler-runtime "$out/OpenApoc_Launcher.exe"
 	# The libraries of the programs, of Qt's plugins and of the 3D module, from MSYS2.
 	find "$out" -maxdepth 2 \( -name '*.exe' -o -name '*.dll' \) -print0 | xargs -0 ldd 2>/dev/null |
-		awk '$3 ~ /^\/ucrt64/ {print $3}' | sort -u | xargs -I{} cp -n {} "$out/"
-	ldd "$mod/tiles.dll" | awk '$3 ~ /^\/ucrt64/ {print $3}' | sort -u | xargs -I{} cp -n {} "$out/"
+		awk '$3 ~ /^\/ucrt64/ {print $3}' | sort -u | xargs -I{} cp {} "$out/"
+	ldd "$mod/tiles.dll" | awk '$3 ~ /^\/ucrt64/ {print $3}' | sort -u | xargs -I{} cp {} "$out/"
 	cp "$root"/tools/downloads/windows/*.bat "$root/portable.txt" "$out/"
 	;;
 linux)
