@@ -100,21 +100,27 @@ jobs:
           otool -L build/bin/OpenApoc.app/Contents/MacOS/OpenApoc build/mods/live3d/tiles.*
 
   linux:
-    # The oldest runner, so that the build starts on older distributions too.
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
+    # An older system than the runner's, so that the game starts on more distributions.
+    container: debian:12
     steps:
+      - name: Install dependencies
+        run: |
+          apt-get update
+          apt-get install -y git curl ca-certificates g++ ninja-build pkg-config python3-pip patchelf file \
+            libsdl2-dev libboost-locale-dev libboost-program-options-dev libvorbis-dev libunwind-dev \
+            qt6-base-dev libegl-dev libgles-dev libgl-dev
+          pip install --break-system-packages 'cmake>=3.30,<4'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: recursive
           persist-credentials: false
-      - name: Install dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libsdl2-dev libboost-locale-dev libboost-program-options-dev libvorbis-dev ninja-build \
-            libunwind-dev qt6-base-dev libegl-dev libgles-dev libgl-dev g++-12
       - name: Build
         run: |
-          CC=gcc-12 CXX=g++-12 cmake -S . -B build -GNinja -DCMAKE_BUILD_TYPE=Release -DENABLE_TESTS=OFF -DEXTRACT_DATA=OFF \
+          cmake -S . -B build -GNinja -DCMAKE_BUILD_TYPE=Release -DENABLE_TESTS=OFF -DEXTRACT_DATA=OFF \
             -DBUILD_EXTRACTOR=OFF -DBUILD_IMAGEDUMP=OFF -DBUILD_SERIALIZATIONTOOL=OFF
           cmake --build build --target OpenApoc OpenApoc_Launcher OpenApoc_Live3d
           ldd build/bin/OpenApoc
