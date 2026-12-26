@@ -41,7 +41,7 @@ The rules reached develop on 2026-12-17 in three squashed commits: `405dff46` (c
 | Post-battle aliens | Aliens that spawn into a building battle are deleted whatever the result; the crew beyond the 36 that spawn moves to one neighbour. | `battle.cpp` `Battle::finishBattle`; `building.cpp` `Building::relocateAliens` | `test_battle_original_rules` `building_battle_aliens_do_not_return` | `77e30ed7` | Tested for a lost battle only. Raids differ: `RAID-UNITS`. |
 | Worn-armour wear | A worn piece loses `3 x hit / armour` on every hit of a type that damages armour and is destroyed when the loss reaches its value. A collapsing shield lets the whole hit through. | `game/state/battle/battleunit.cpp` `BattleUnit::applyDamage` | `test_battle_original_rules` `armour_wears_on_hits_it_stops`; `test_battle_disruptor_shield` | `9c234392` | None. |
 | `NA-WEAR` part 1 | Natural armour wears per unit and body part by `3 x hit / armour`, tested against its value before the hit. Saves keep the remaining value. | `game/state/battle/battleunit.cpp` `BattleUnit::applyDamage`, `getNaturalArmour` | `test_battle_original_rules` `natural_armour_wears` | [#148](https://github.com/khallmark/OpenAIpoc/pull/148) | None. |
-| Reinforcement pad guard | No crash when the reinforcement pads run out. | `battle.cpp` `Battle::spawnReinforcements` | `test_battle_reinforcements` | `d6be90a5` | Count per expiry: `TD12`. |
+| `TD12+TD13+TD14` reinforcements | Each interval brings one alien of a species that is or was in the battle, among Anthropod, Skeletoid, Spitter and Popper, to an intact pad. At most 60 units, not counting dead aliens. Turn based: 400 of the original's ticks when every side has had its turn. | `battle.cpp` `Battle::updateReinforcements`, `spawnReinforcement`, `findReinforcementPad` | `test_battle_reinforcements` | `git log --grep="Resolves AI-1712"` | When the battle is full the original also forgets the dead alien whose record it reuses, so that species can stop coming. The engine keeps it. |
 
 ### 1.2 Open
 
@@ -51,7 +51,7 @@ The rules reached develop on 2026-12-17 in three squashed commits: `405dff46` (c
 | --- | --- | --- |
 | harsher | `BD14a+BD16`; `BD03` (`BD05`); `F11b` (`F12`) | 3.1 |
 | softer | `BD08` (`BD10`, `BD11`); `BD04+TD10+TD8+TD9` (`BD18`); `RR-12+RR-13`; `V-AG-01` (`V-AG-02`, `V-AG-04`); `RR-09+RR-10+F-M12`; `F-M7`; `T10`; `F9`; `F6` reset; `BD13`; `BD14b` (`F-M13`, `F10`) | 3.2 |
-| harsher, endgame | `TD12` (`TD13`); `T4/F14` (`F21`, `VC-11`); `BD02` | 3.3 |
+| harsher, endgame | `T4/F14` (`F21`, `VC-11`); `BD02` | 3.3 |
 | pair, endgame | `UFO_GROWTH_STOP+VC-10` (`RR-15`, `VC-9`, `F4`, `F5`): the stop is late (harsher) and the wave is missing (softer) | 3.3 |
 | neutral or mixed | `F11`; `F7`; `RAID-UNITS` (new key); `V-AG-14` (do not port) | 3.4 |
 
@@ -181,15 +181,7 @@ Land these after the re-baseline; each makes the game harder. Order: `BD08`, the
 
 ### 3.3 Endgame group: before any victory claim
 
-Order: `TD12`, `T4/F14`, then the growth stop and the wave in one commit, then `BD02`.
-
-#### `TD12` - one reinforcement per expiry (with `TD13`)
-
-- **Original.** In alien buildings each timer expiry spawns exactly one unit, of a species already present among Anthropod, Skeletoid, Spitter and Popper, on an intact pad. [EXE TACP `FUN_000243c0`; resolved-facts 5.2]
-- **Engine.** Up to four per expiry, drawn from a fixed list (Anthropod, Spitter, Skeletoid), up to 36 hostiles alive. [ENGINE `battle.cpp` `Battle::spawnReinforcements`]
-- **Change.** One spawn per expiry; choose among species present. Keep the engine's intervals; the original's are [UNBOUND].
-- **Test first.** In `tests/test_battle_reinforcements.cpp`: N expiries give N units, not 4N; the type is always a species present.
-- **Play.** With `VC-1` landed a raid can no longer be ended by killing everything, yet reinforcements still arrive four at a time: alien-building raids are harder today than in the original. 02 and 03 plan for four per interval until this lands.
+Order: `T4/F14`, then the growth stop and the wave in one commit, then `BD02`.
 
 #### `T4/F14` - the Food Chamber frees the Mutant Alliance
 
@@ -282,7 +274,7 @@ Ordered by what the answer would change. "Blocks" is the fix that waits for it.
 | 7 | Turret shot counts; turrets when the 60 unit slots run out | Value of a station beyond the third | turret weapons | `FUN_00059f54` slot argument |
 | 8 | Success flag on a retreat; which base receives re-homed people | Whether a retreat after the fight unlocks research | `RR-13` edge, `BD14a` choice | TACP `FUN_000aff9c`; `FUN_000b3270` |
 | 9 | Loot recovery and cargo capacity | Whether a raid craft needs a Cargo Module in the original (the engine discards loot without one) | none | TACP `FUN_00011A90`, `FUN_00014008` |
-| 11 | Smaller: reinforcement intervals (TACP VA `0x1ED344`); objective-tile damage; battle kind 4 and its lasting -60 (`FUN_000ac348`); guard composition tables; accuracy direction; alien tier handicap; attack-incursion targets; battle-map size by unit count; whether days in the alien dimension advance the calendar | Minor | none | The register's "Validator RE leads" |
+| 11 | Smaller: objective-tile damage; battle kind 4 and its lasting -60 (`FUN_000ac348`); guard composition tables; accuracy direction; alien tier handicap; attack-incursion targets; battle-map size by unit count; whether days in the alien dimension advance the calendar | Minor | none | The register's "Validator RE leads" |
 | 12 | Data work, not RE: intact-value baseline of every building on all five maps | The 90% rule | `BD13` | Derive from the original map files (done for two maps) |
 
 Closed: what `worth` counts and how it travels between the two programs; the Food Chamber reversal; the alien-building unlock order; the Spawning Chamber's unit objective (TACP `FUN_00025740`).

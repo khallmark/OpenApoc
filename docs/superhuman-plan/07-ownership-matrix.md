@@ -47,7 +47,7 @@ Code that carries a row, by role: the **loop** (`tools/oa_victory.py`, `tools/oa
 | RS-18 to RS-25: UFO recovery (E1, E3) | loop: `recover_crash_sites` exists; counted at dispatch (H-22), reads which wrecks are unmanned (H-39), two squad minimums (H-14). RS-22 needs a read of the Physics project list | RR-12, RR-13, F7 | BM-13 by mission type; which recovery unlocked the systems (log) |
 | RS-28: hull and token crossing | F3 for the hull; `dimension_turn` exists for the crossing | none | milestones Hull 1, Crossing |
 | RS-31: entry gate by kit, not by armour research | E, with the kit rule of 03 | NA-WEAR | BM-13 for alien-building raids |
-| RS-26, RS-27, RS-29, RS-30: raids 1 to 10, destroy the objectives | E: fire at and throw at visible objective tiles (H-32); stop on the debriefing, not a live flag (H-40); visible enemies only (H-36) | TD12, T4/F14, BD02 | BM-13; milestones Raid 1 through Raids 7-9, then Victory |
+| RS-26, RS-27, RS-29, RS-30: raids 1 to 10, destroy the objectives | E: fire at and throw at visible objective tiles (H-32); stop on the debriefing, not a live flag (H-40); visible enemies only (H-36) | T4/F14, BD02 | BM-13; milestones Raid 1 through Raids 7-9, then Victory |
 | RS-32 to RS-34: fleet count and the wave after raid 6 | E; garrison rows above for the wave | UFO_GROWTH_STOP + VC-10 | BM-7 after raid 6 |
 | Victory | E, all of the above | the endgame group | victory screen; no claim before the group lands |
 
@@ -66,7 +66,7 @@ Code that carries a row, by role: the **loop** (`tools/oa_victory.py`, `tools/oa
 | ML-10 to ML-16: air war, fire discipline, no hold-fire gate | B: hold-fire removed (H-4). Fleet choice, sortie size and rearming not scheduled (H-21) | F02+F05, F11b, SCORE-C6, F9, F7 | weekly score (timeline); no BM yet |
 | ML-23: UFO recoveries | as RS-18 to RS-25 above | RR-12, RR-13 | BM-13 |
 | ML-24: Cult raids, military conditions | F1, as EC-16 above | NA-WEAR, T10 | BM-19 |
-| ML-25: alien-dimension buildings | E, as RS-26 to RS-31 above; leave after the objectives fall, with the D7 exit read | TD12, UFO_GROWTH_STOP + VC-10 | BM-13 |
+| ML-25: alien-dimension buildings | E, as RS-26 to RS-31 above; leave after the objectives fall, with the D7 exit read | UFO_GROWTH_STOP + VC-10 | BM-13 |
 | ML-26: capture | not scheduled | TD17 | milestone First alien body |
 | ML-33 to ML-36: roster, training, healing, androids | F2 for hiring (H-16). Training assignment not planned. Wounded soldiers are not excluded from dispatch today (H-15) | V-AG-01, V-AG-02, V-AG-04 | soldiers per day (timeline); BM-10 |
 

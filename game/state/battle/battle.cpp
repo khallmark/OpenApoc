@@ -45,6 +45,7 @@
 #include <algorithm>
 #include <glm/glm.hpp>
 #include <limits>
+#include <tuple>
 
 namespace OpenApoc
 {
@@ -1972,35 +1973,13 @@ void Battle::updateTB(GameState &state)
 	}
 }
 
-void Battle::updateRT(GameState &state, unsigned int ticks)
-{
-	// Spawn reinforcements
-	if (reinforcementsInterval > 0)
-	{
-		ticksUntilNextReinforcement -= ticks;
-		while (ticksUntilNextReinforcement <= 0)
-		{
-			ticksUntilNextReinforcement += reinforcementsInterval;
-			spawnReinforcements(state);
-		}
-	}
-}
+void Battle::updateRT(GameState &state, unsigned int ticks) { updateReinforcements(state, ticks); }
 
 void Battle::updateTBBegin(GameState &state)
 {
 	notifyAction();
 	turnEndAllowed = false;
 	lowMoraleProcessed = false;
-
-	if (reinforcementsInterval > 0 && currentActiveOrganisation == locationOwner)
-	{
-		ticksUntilNextReinforcement -= TICKS_PER_TURN;
-		while (ticksUntilNextReinforcement <= 0)
-		{
-			ticksUntilNextReinforcement += reinforcementsInterval;
-			spawnReinforcements(state);
-		}
-	}
 
 	for (auto &o : this->units)
 	{
@@ -2356,69 +2335,109 @@ void Battle::refreshLeadershipBonus(StateRef<Organisation> org)
 	}
 }
 
-void Battle::spawnReinforcements(GameState &state)
+void Battle::updateReinforcements(GameState &state, unsigned int ticks)
 {
-	if (locationOwner->guard_types_reinforcements.empty())
+	if (reinforcementsInterval <= 0)
 	{
 		return;
 	}
-	int countUnits = 0;
-	for (auto &u : units)
+	ticksUntilNextReinforcement -= ticks;
+	while (ticksUntilNextReinforcement <= 0)
 	{
-		if (u.second->owner != locationOwner || u.second->retreated || u.second->isDead())
-		{
-			continue;
-		}
-		countUnits++;
+		ticksUntilNextReinforcement += reinforcementsInterval;
+		spawnReinforcement(state);
 	}
-	if (countUnits >= MAX_UNITS_PER_SIDE)
-	{
-		return;
-	}
-	std::set<Vec3<int>> reinforcementLocations;
-	for (auto &mp : map_parts)
-	{
-		if (!mp->type->reinforcementSpawner || mp->destroyed)
-		{
-			continue;
-		}
-		Vec3<int> pos = mp->position;
-		if (map->getTile(pos)->getUnitIfPresent(true, true))
-		{
-			continue;
-		}
-		reinforcementLocations.insert(pos);
-	}
-	if (reinforcementLocations.empty())
-	{
-		return;
-	}
-	auto spawnAt = [&](Vec3<int> pos)
-	{
-		auto type = pickRandom(state.rng, locationOwner->guard_types_reinforcements);
-		state.current_battle->spawnUnit(state, locationOwner, type,
-		                                {pos.x + 0.5f, pos.y + 0.5f, pos.z + 0.1f}, {0, 0},
-		                                type->bodyType->getFirstAllowedState());
-		return ++countUnits < MAX_UNITS_PER_SIDE;
-	};
-	// FIXME: Proper spawning algorithm for reinforcements, for now spawn up to 4 randoms
-	spawnAtRandomLocations(state.rng, std::move(reinforcementLocations), 4, spawnAt);
 }
 
-void Battle::spawnAtRandomLocations(Xorshift128Plus<uint32_t> &rng, std::set<Vec3<int>> locations,
-                                    int count, const std::function<bool(Vec3<int>)> &spawnAt)
+// TACP FUN_000243c0
+void Battle::spawnReinforcement(GameState &state)
 {
-	// A map can offer fewer free spawn tiles than units wanted, and pickRandom throws on an
-	// empty set, so stop when the tiles run out.
-	for (int i = 0; i < count && !locations.empty(); i++)
+	// Unit types 6 to 9
+	static const std::set<UString> reinforcingTypes = {"AGENTTYPE_ANTHROPOD", "AGENTTYPE_SKELETOID",
+	                                                   "AGENTTYPE_SPITTER", "AGENTTYPE_POPPER"};
+	// Unit types 1 to 11. A dead one gives up its record, everyone else keeps theirs, even after
+	// leaving the map.
+	static const std::set<UString> reusedTypes = {
+	    "AGENTTYPE_MULTIWORM_EGG", "AGENTTYPE_BRAINSUCKER", "AGENTTYPE_MULTIWORM",
+	    "AGENTTYPE_HYPERWORM",     "AGENTTYPE_CHRYSALIS",   "AGENTTYPE_ANTHROPOD",
+	    "AGENTTYPE_SKELETOID",     "AGENTTYPE_SPITTER",     "AGENTTYPE_POPPER",
+	    "AGENTTYPE_MEGASPAWN",     "AGENTTYPE_PSIMORPH"};
+	static constexpr int UNIT_RECORDS = 60;
+
+	int records = 0;
+	std::set<UString> typesPresent;
+	for (const auto &u : units)
 	{
-		auto pos = pickRandom(rng, locations);
-		locations.erase(pos);
-		if (!spawnAt(pos))
+		const auto &type = u.second->agent->type.id;
+		if (!u.second->isDead() || !reusedTypes.count(type))
 		{
-			break;
+			records++;
+		}
+		if (reinforcingTypes.count(type))
+		{
+			typesPresent.insert(type);
 		}
 	}
+	const auto pad = findReinforcementPad(state.rng);
+	if (records >= UNIT_RECORDS || typesPresent.empty() || !pad)
+	{
+		return;
+	}
+	for (const auto &offset : {Vec3<int>{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {1, 1, 0}})
+	{
+		const auto tile = *pad + offset;
+		if (map->getTile(tile)->getUnitIfPresent(true, true))
+		{
+			continue;
+		}
+		StateRef<AgentType> type{&state, pickRandom(state.rng, typesPresent)};
+		spawnUnit(state, locationOwner, type, {tile.x + 0.5f, tile.y + 0.5f, tile.z + 0.1f}, {0, 0},
+		          type->bodyType->getFirstAllowedState());
+		return;
+	}
+}
+
+// TACP FUN_00024528: the first intact pad at or after a random tile, in z, y, x order. A pad is
+// ground 208 and 209 with 210 and 211 in the next row.
+std::optional<Vec3<int>> Battle::findReinforcementPad(Xorshift128Plus<uint32_t> &rng) const
+{
+	std::map<Vec3<int>, UString> grounds;
+	for (const auto &mp : map_parts)
+	{
+		if (mp->type->reinforcementSpawner && !mp->destroyed)
+		{
+			const auto &id = mp->type.id;
+			grounds[mp->position] = id.substr(id.rfind('_') + 1);
+		}
+	}
+	auto groundAt = [&](int x, int y, int z)
+	{
+		auto it = grounds.find({x, y, z});
+		return it == grounds.end() ? UString{} : it->second;
+	};
+	std::set<std::tuple<int, int, int>> pads;
+	for (const auto &[pos, ground] : grounds)
+	{
+		if (ground == "208" && groundAt(pos.x + 1, pos.y, pos.z) == "209" &&
+		    groundAt(pos.x, pos.y + 1, pos.z) == "210" &&
+		    groundAt(pos.x + 1, pos.y + 1, pos.z) == "211")
+		{
+			pads.emplace(pos.z, pos.y, pos.x);
+		}
+	}
+	if (pads.empty())
+	{
+		return std::nullopt;
+	}
+	const int x = randBoundsExclusive(rng, 0, size.x);
+	const int y = randBoundsExclusive(rng, 0, size.y);
+	const int z = randBoundsExclusive(rng, 0, size.z);
+	auto pad = pads.lower_bound({z, y, x});
+	if (pad == pads.end())
+	{
+		pad = pads.begin();
+	}
+	return Vec3<int>{std::get<2>(*pad), std::get<1>(*pad), std::get<0>(*pad)};
 }
 
 void Battle::handleProjectileHit(GameState &state, sp<Projectile> projectile, bool displayDoodad,
@@ -2604,9 +2623,10 @@ void Battle::endTurn(GameState &state)
 	auto it = ++std::find(participants.begin(), participants.end(), currentActiveOrganisation);
 	if (it == participants.end())
 	{
-		// TACP FUN_000b8c50 runs the global fire scheduler for 400 vanilla
-		// iterations when the turn-based organisation cycle wraps.
+		// TACP FUN_000b8c50 runs the global fire scheduler and the reinforcement timer for 400
+		// vanilla iterations when the turn-based organisation cycle wraps.
 		processFireSchedulerIterations(state, 400);
+		updateReinforcements(state, vanillaTicks(400));
 		currentTurn++;
 		it = participants.begin();
 	}

@@ -237,7 +237,7 @@ Tier: 0 for `N` <= 50; `-((N-50)/20)` in integer division for `N` <= 250, so the
 
 ### 5.2 Alien-dimension reinforcements [TD12, TD13, TD14]
 
-**Rule.** [EXE] Only in the ten alien-building maps. TACP `FUN_000243c0` spawns exactly ONE unit per timer expiry and resets the timer from header word `[0x1ED344]` whether or not a unit was made; type from the distinct present species among Anthropod, Skeletoid, Spitter, Popper; pad = intact 2 x 2 ground block 208/209 over 210/211; scaled like any unit. The per-building intervals (20,18,35,10,40,20,12,10,30,5 s in the fork) are not in either EXE. **Engine today.** [ENGINE] **Open, harsher (TD12, high for Gate-class raids).** `Battle::spawnReinforcements` (state/battle/battle.cpp) spawns up to four units per expiry, of a random type from `guard_types_reinforcements` (Anthropod, Spitter, Skeletoid for the Aliens) and not from the species present, on pads 208..215, up to 36 live hostiles. The timer already resets whether or not a unit was made. An empty pad set no longer crashes (since `d6be90a5`; tests/test_battle_reinforcements.cpp). **Consequence.** A long alien-building raid faces one reinforcement per interval in the original and four in the engine, and since killing everything no longer ends a raid (8.1) the objective must be destroyed under that pressure: go for the objective, not the clean-up. **Review.** TD12, TD13 survived/single-source-unrefuted; TD14 unbound (lead: the UFO2P tactical-start-file writer).
+**Rule.** [EXE] Only in the ten alien-building maps. TACP `FUN_000243c0` creates exactly ONE unit per timer expiry and resets the timer from header word `[0x1ED344]` whether or not a unit was made. *Species:* drawn from the distinct types 6 to 9 (Anthropod, Skeletoid, Spitter, Popper) in the unit table, which still lists the dead and those who left the map (`FUN_00024780`, file `0x7F224`). *Pad:* the first intact 2 x 2 ground block 208/209 over 210/211 from a random tile (`FUN_00024528`), and on it the first tile no unit stands on (`FUN_00024890`, file `0x7F334`). *Limit:* 60 unit records for the whole battle; when none is free, a dead unit of type 1 to 11 gives up its own (`FUN_00024474`). *Intervals:* UFO2P `FUN_000b4364` (file `0x116A08`) writes 36 x (20, 18, 35, 10, 40, 20, 12, 10, 30, 5) by building function into the header, so they are seconds, and equal the engine's. *Turn based:* `FUN_000b8c50` (file `0x1136F4`) runs the timer for 400 ticks of 1/36 s after every side has had its turn. **Engine today.** [ENGINE] Matches: `Battle::updateReinforcements` and `spawnReinforcement` (state/battle/battle.cpp; tests/test_battle_reinforcements.cpp). Before, it brought up to four from a fixed list, up to 36 live hostiles, and in turn based mode counted 4 s a round and let them act at once. **Consequence.** Killing everything does not end a raid (8.1), and one more alien comes every interval: go for the objective, not the clean-up. **Review.** TD12, TD13 re-read from the listing in December; TD14 bound then.
 
 ### 5.3 Alien and guard equipment tiers [TD4, TD5, TD6, SCORE-EQLEVEL, SCORE-UNLOCK-AGENT, F10]
 
@@ -498,7 +498,6 @@ Measured score profiles belong to `06-benchmark.md`; none exists yet for the bas
 | BD14a+BD16 | Losing a base kills every agent and craft present, even with a second base (original re-homes them). | 6.5 |
 | BD03 | Base-defence attackers are the building's whole crew, eggs and residents included (original: the UFO's crew minus three species). | 6.2 |
 | BD02 | Overspawn ships can start a base defence or destroy an unmanned base. | 6.1 |
-| TD12 | Alien-building reinforcements come four per interval (original one). | 5.2 |
 | T4/F14 | A won Food Chamber raid does not free the Mutant Alliance. | 2.1 |
 
 **Engine softer than the original** (a fix makes the campaign harder; re-baseline after each):
@@ -549,7 +548,7 @@ Measured score profiles belong to `06-benchmark.md`; none exists yet for the bas
 | Battle map size by unit count | [UNBOUND] in v1.0 | Upstream #1738 gives the rule for the GOG build only (size table at data `0xDFFBC`). |
 | Loot recovery (F-M14); base-defence capture (TD20) | [UNBOUND] | TACP end-of-mission item recovery; `FUN_000b44a4`. |
 | Dimension return timing (VC-13, RR-17); mass-assault targets (VC-10) | [UNBOUND] | `FUN_00010908`, `FUN_000114cc`, `FUN_000105b8`; `FUN_0006d994`, writers of `0x143D40`. |
-| Reinforcement intervals (TD14); alien tier handicap (TD5); P(base given Raid) 1/2 or 1 | [UNBOUND] | UFO2P tactical-start writer; table VA `0x143A7E`; remap at VA `0x1017C` against `FUN_00014854`. |
+| Alien tier handicap (TD5); P(base given Raid) 1/2 or 1 | [UNBOUND] | Table VA `0x143A7E`; remap at VA `0x1017C` against `FUN_00014854`. |
 | XP counters (V-AG-13), pay byte (G14), Dimension Missile second tech (RR-18) | [UNBOUND] | `FUN_0005D25C`; agent `+0x57`; `manufacturing_data +0x0E`. |
 
 ## 14. The independent upstream analysis

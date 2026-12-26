@@ -12,9 +12,8 @@ What to research and in which lab, how to staff it, which UFOs to recover, what 
 4. **A raid is won by destroying the building's objective tiles, then leaving.** Killing every alien does not win it. On eight of the ten maps every objective tile has constitution 82: the Auto Cannon, the Plasma Gun and the AP grenade cannot destroy one. Marsec High Explosive, the Heavy Launcher HE missile, the Vortex Mine and one Devastator shot in three can.
 5. **Entry to the alien dimension is gated on that kit**, not on Disruptor armour and not on Toxin B (RS-31).
 6. **Cult raids feed research.** Cult guards carry Heavy Launchers from the start, Disruptor Guns from the Monday of week 5, Devastators from week 7, Vortex Mines and Personal Shields from week 8. Those are the specimens for every weapon topic worth doing.
-7. **Engine today, harder than the original:** raids get four reinforcements per interval instead of one (TD12).
-8. **Engine today, softer than the original:** a Probe or Scout wreck unlocks the three alien-system topics, and so does a lost manned landing (RR-12, RR-13).
-9. **Engine today, different at raid 6:** UFO growth stops at the Organic Factory, raid 8, not the Control Chamber, raid 6, and the retaliation wave does not exist (UFO_GROWTH_STOP, VC-10).
+7. **Engine today, softer than the original:** a Probe or Scout wreck unlocks the three alien-system topics, and so does a lost manned landing (RR-12, RR-13).
+8. **Engine today, different at raid 6:** UFO growth stops at the Organic Factory, raid 8, not the Control Chamber, raid 6, and the retaliation wave does not exist (UFO_GROWTH_STOP, VC-10).
 
 ## 1. Conventions
 
@@ -308,7 +307,7 @@ Winning raid 10 wins the game; there is no all-buildings test. Raid score is cre
 - The Gate's tiles (constitution 23) fall to almost any gun: an Auto Cannon AP round destroys one on most hits. Raid 10 is a fight to reach about 36 groups of them, not a demolition.
 - Pads are not objectives. As placed, their tiles have constitution 120 on nine maps and 255 at the Gate. Only a Vortex Mine exceeds 120, on its own tile and one step out; nothing breaks the Gate's. Remove pads only when it is on the way.
 
-> **Engine today (TD12; harsher).** Each interval the engine spawns up to four reinforcements on free pad tiles, drawn from Anthropod, Spitter and Skeletoid, until 36 aliens stand [ENGINE battle.cpp `spawnReinforcements`]. The original spawns one. At the Control Chamber that is up to 24 a minute. With the objective rule landed and this one open, a raid on develop is harder than the original's, and it cannot be ended by killing. Every plan here is to break objectives fast and leave.
+> **Reinforcements (TD12).** Each interval brings one alien, of a species that is or was in the battle among Anthropod, Skeletoid, Spitter and Popper, to a pad with all four tiles intact and one free. None comes while the battle already holds 60 units, not counting dead aliens. In turn based mode a round of all sides counts as 11 seconds. [EXE TACP `FUN_000243c0`] [ENGINE battle.cpp `spawnReinforcement`] A raid cannot be ended by killing, so every plan here is to break objectives fast and leave.
 
 > **Engine today.** Aliens have 16% more health and 64% more natural armour at this difficulty. Since [#148](https://github.com/khallmark/OpenAIpoc/pull/148) that armour wears, as in the original. An Auto Cannon AP or Plasma hit does no damage to a Megaspawn's fresh body armour (60 against best rolls of 60 and 52), but it wears it: about 24 and 29 body hits kill. 03 has the hits-to-kill table before and after.
 
@@ -373,6 +372,6 @@ In order of how much rides on it:
 3. **One sortie, timed.** Hours from the gate to the view switch, to landing, to the battle's end, to the craft home; hull damage on the way. It sets the raid cycle.
 4. **A Multiworm death.** Count the Hyperworms and whether one can be kept alive to the end.
 5. **The Physics list after each recovery**, by UFO type and result (RS-22).
-6. **Reinforcements per interval** in one raid, to confirm four and to see what the 36 cap does to a squad that stays.
+6. **Reinforcements in one raid**: one per interval is expected (TD12). Count how many stand around a squad that stays.
 
 Unknown in the original and not needed to act: whether research pauses while the view is in the alien dimension; the return delay from the dimension; wreck lifetimes; what wave ships do at a building. Capture methods by species rest on community guides [GUIDE UFOpaedia ufopaedia.org/index.php/Capturing_Live_Aliens_(Apocalypse)] and on 03's engine arithmetic.

@@ -7,7 +7,7 @@ set(TEST_SUPPORT_SOURCES test_windows_report_mode.cpp)
 set (TEST_LIST test_rect test_voxel test_tilemap test_rng test_images
 		test_unicode test_colour test_backtrace test_strings
 		test_gravlift_lineoffire test_gravlift_floor_overlap test_zero_cost_map_part
-		test_squad_assignment test_battle_reinforcements test_starting_base)
+		test_squad_assignment test_starting_base)
 
 foreach(TEST ${TEST_LIST})
 		add_executable(${TEST} ${TEST}.cpp ${TEST_SUPPORT_SOURCES})
@@ -136,6 +136,9 @@ add_openapoc_test(test_city_rules ARGS
 		${CMAKE_SOURCE_DIR}/data/mods/base/data/submods/org.openapoc.base/difficulty0
 		${CMAKE_SOURCE_DIR}/data/mods/base/base_gamestate)
 add_openapoc_test(test_alien_campaign ARGS
+		${CMAKE_SOURCE_DIR}/data/mods/base/data/submods/org.openapoc.base/difficulty0
+		${CMAKE_SOURCE_DIR}/data/mods/base/base_gamestate)
+add_openapoc_test(test_battle_reinforcements ARGS
 		${CMAKE_SOURCE_DIR}/data/mods/base/data/submods/org.openapoc.base/difficulty0
 		${CMAKE_SOURCE_DIR}/data/mods/base/base_gamestate)
 add_openapoc_test(test_battle_large_unit ARGS

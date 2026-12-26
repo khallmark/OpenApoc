@@ -328,7 +328,7 @@ Yield and risk are **not measured**: 08 books 30,000 gross, 3,000 in clips and r
 - **Destroy the objectives, then leave.** The raid succeeds when the objectives are gone, whoever is left on the map; killing every alien with objectives standing does not end it `[EXE VC-1]` [ENGINE battle.cpp `checkMissionEnd`, `tryDisableBuilding`, `exitBattle`]. Once "building disabled" shows, use the abort box as in 3.3 and leave no one behind.
 - **Objective breakers aboard**, per RS-31: Marsec High Explosive, Heavy Launcher HE missiles or Devastators. Here explosives are required and loot is not the aim. Raid 7 has no tiles: the Queenspawn and six Eggs must be dead or unconscious when the battle ends (5.2).
 - **Squads A and B, 16, on the Bio-Transport**, androids and the best armour in front.
-- **Engine today (TD12, harsher):** up to four reinforcements per interval instead of one. Time on the map is the cost: go for the tiles.
+- **Reinforcements (TD12):** one alien per interval, for as long as a pad is intact. Time on the map is the cost: go for the tiles.
 - **Engine today (UFO_GROWTH_STOP + VC-10):** UFO growth stops at the Organic Factory (raid 8) on develop, at the Control Chamber (raid 6) in the original; no mass assault follows raid 6 on develop. Keep garrisons at strength through raid 8.
 
 ### 6.5 Capture (ML-26)

@@ -172,7 +172,7 @@ Work: use the objective table of 02 section 6.3 (only raid 7 has unit objectives
 - Never order a craft that cannot cross to a gate: `CrashingDimensionGate` is on by default [ENGINE framework/options.cpp].
 - The lab sweep every 3 game hours (RS-1), checking the item a topic needs at the lab's base (H-23); it rides on step C.
 
-Engine keys: none to build it. No victory claim before the endgame group lands (TD12, T4/F14, the growth stop and wave together, BD02).
+Engine keys: none to build it. No victory claim before the endgame group lands (T4/F14, the growth stop and wave together, BD02).
 
 ### Step F - Income pillars, each behind a probe
 

@@ -13,6 +13,7 @@
 #include <functional>
 #include <list>
 #include <map>
+#include <optional>
 #include <set>
 #include <vector>
 
@@ -267,12 +268,9 @@ class Battle : public std::enable_shared_from_this<Battle>
 	void checkIfBuildingDisabled(GameState &state);
 	bool tryDisableBuilding();
 	void refreshLeadershipBonus(StateRef<Organisation> org);
-	void spawnReinforcements(GameState &state);
-	// Draws up to `count` distinct tiles from `locations` and calls `spawnAt` on each, in draw
-	// order. Stops early when the tiles run out or `spawnAt` returns false.
-	static void spawnAtRandomLocations(Xorshift128Plus<uint32_t> &rng,
-	                                   std::set<Vec3<int>> locations, int count,
-	                                   const std::function<bool(Vec3<int>)> &spawnAt);
+	void updateReinforcements(GameState &state, unsigned int ticks);
+	void spawnReinforcement(GameState &state);
+	std::optional<Vec3<int>> findReinforcementPad(Xorshift128Plus<uint32_t> &rng) const;
 
 	void handleProjectileHit(GameState &state, sp<Projectile> projectile, bool displayDoodad,
 	                         bool playSound, bool expired);
