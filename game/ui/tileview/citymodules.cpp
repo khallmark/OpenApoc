@@ -232,53 +232,5 @@ void Builder::modules()
 				place(homes[tall], p, 0, 7);
 		}
 	roads();
-	std::map<int, sp<Model>> slopes;
-	for (int p = 0; p < 100000; p++)
-	{
-		int t = tile(p);
-		if (t < 60 || t > 71)
-			continue;
-		auto &m = slopes[t];
-		if (!m)
-		{
-			m = mksp<Model>();
-			Point c[] = {{-16, -16, 0}, {16, -16, 0}, {16, 16, 0}, {-16, 16, 0}};
-			for (auto &a : c)
-				if (occupied(t, (a.x > 0 ? 31 : 0) + 32 * (a.y > 0 ? 31 : 0) + 15 * 1024))
-					a.z = 16;
-			auto grass = [](int axis)
-			{
-				return [=](double x, double y, double z)
-				{
-					if (!axis)
-						x = 16 - 2 * z;
-					else
-						y = 16 - 2 * z;
-					return tileUV(60 + axis, 32 + x - y, 32 + (x + y) * .5 - z);
-				};
-			};
-			if (t >= 64)
-			{
-				int n = 0;
-				while (n < 3 && c[n].z != (t < 68 ? 16 : 0))
-					n++;
-				auto b = c[(n + 1) % 4], d = c[(n + 2) % 4], e = c[(n + 3) % 4];
-				m->quad(c[n], b, d, d, grass(n % 2));
-				m->quad(c[n], d, e, e, grass(1 - n % 2));
-			}
-			else
-				m->quad(c[0], c[1], c[2], c[3], grass(t % 2));
-			for (int i = 0; i < 4; i++)
-			{
-				auto a = c[i], b = c[(i + 1) % 4];
-				int sign = i == 0 || i == 3 ? -1 : 1;
-				if (a.z || b.z)
-					m->quad(
-					    a, b, {b.x, b.y, 0}, {a.x, a.y, 0}, [&](double x, double y, double z)
-					    { return tileUV(2, 32 + sign * (x - y), 32 + sign * (x + y) * .5 - z); });
-			}
-		}
-		place(m, p);
-	}
 }
 } // namespace OpenApoc::City3D

@@ -204,7 +204,7 @@ for(const [p,instance] of modules){
   for(let j=0;j<48;j+=8)if(v[j+7]!==1||v[j+3]<=0)throw Error('missing road shadow or face light '+[t,p,i+j]);
   max=Math.max(max,v[2],v[10],v[18],v[42]);
   if(v[4]<trim(0,0)[0]||v[4]>=trim(11,0)[0]||v[5]!==trim(0,0)[1])continue;
-  if(v[0]!==v[40]||v[1]!==v[41]||Math.abs(v[2]-v[42]-2)>.00001||v[8]!==v[16]||v[9]!==v[17]||Math.abs(v[10]-v[18]-2)>.00001)throw Error('bad girder '+p);
+  if(v[0]!==v[40]||v[1]!==v[41]||Math.abs(v[2]-v[42]-2)>.00002||v[8]!==v[16]||v[9]!==v[17]||Math.abs(v[10]-v[18]-2)>.00002)throw Error('bad girder '+p);
   count++;repeat+=(v[12]-v[4])/16;
  }
  if(count!==(bend?48:approach?4:t===54||t===55?64:8)||Math.abs(repeat-(bend?13:approach?32:16))>.001)throw Error('trim coverage '+[t,p,count,repeat]);

@@ -107,12 +107,12 @@ function draw(moving=false,scale=1){
  $('reset').firstElementChild.style.transform=`rotate(${45-angle/rad}deg)`;
 }
 // The Lighting button opens these. See lab.js.
-let lab,trial,art,measured=0,cityPath;
+let lab,trial,painted,measured=0,cityPath;
 async function openLab(){
  const next=await import('./lab.js'),paint=next.artSwitch(gl);
  // The last row holds loose palette entries, not a picture.
  paint.adopt(atlas,reliefMap,atlasWidth,atlasHeight,{keep:1,solid:true});
- lab=next;art=paint;
+ lab=next;painted=paint;
  trial=lab.panel(['undither','mask','path'],()=>update(),()=>{
   const start=performance.now();
   angle+=4e-4*(measured++%2?-1:1);draw(true);
@@ -142,7 +142,7 @@ const tracing=()=>trial?.state.path&&!flying&&!style&&sunHour!==null&&!lightingP
 function drawCity(w,h,pixelWidth,pixelHeight,moving,portals){
  const fast=flying && moving;
  if(fleet)fleet.placed.length=0;
- art?.bind(trial.state);
+ painted?.bind(trial.state);
  if(city.width!==pixelWidth||city.height!==pixelHeight){city.width=pixelWidth;city.height=pixelHeight}
  const reflective=sunHour!==null && (!lightingPass || lightingPass===8),traced=tracing();
  if(reflective)beginReflections(pixelWidth,pixelHeight);
@@ -408,7 +408,7 @@ $('dusk').onclick=()=>{
  $('dusk').setAttribute('aria-pressed',dusk);
  gl.uniform1i(uniform('dusk'),dusk&&!sites);
  repaint(dusk?evening:colors);
- art?.adopt(atlas,reliefMap,atlasWidth,atlasHeight,{keep:1,solid:true});update();
+ painted?.adopt(atlas,reliefMap,atlasWidth,atlasHeight,{keep:1,solid:true});update();
 };
 // Vanilla lights the original paint by its color. Enhanced knows what each
 // surface is made of. The private page has no material files.
@@ -425,7 +425,7 @@ async function chooseLook(name){
   do await useSurfaces((name=nextLook)==='enhanced');while(name!==nextLook);
   for(const button of buttons)button.setAttribute('aria-pressed',button.dataset.look===name);
   repaint($('dusk').getAttribute('aria-pressed')==='true'?evening:colors);
-  art?.adopt(atlas,reliefMap,atlasWidth,atlasHeight,{keep:1,solid:true});
+  painted?.adopt(atlas,reliefMap,atlasWidth,atlasHeight,{keep:1,solid:true});
   gl.uniform1i(uniform('passView'),lightingPass);
   update();
  }catch(e){console.warn('Enhanced surfaces are unavailable.',e);$('looks').title='Enhanced is unavailable. Reload to try again.'}
@@ -459,7 +459,7 @@ function setMode(i){
  gl.uniform1i(uniform('unpainted'),mesh);
  gl.uniform1i(uniform('upscale'),upscale);
  gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,atlas);
- art?.bind({});
+ painted?.bind({});
  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,upscale?gl.LINEAR:gl.NEAREST);
  modes.forEach((el,j)=>el.setAttribute('aria-pressed',i===j));
  $('display').querySelector('summary b').textContent=mode.textContent.trim();

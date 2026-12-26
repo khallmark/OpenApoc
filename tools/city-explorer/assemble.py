@@ -16,7 +16,8 @@ import numpy as np
 import pycdlib
 
 # game/ui/CMakeLists.txt lists the same files for the game.
-CITY_MODELS = ["city-wall.glb", "city-port.glb"]
+CITY_MODELS = ["city-wall.glb", "city-port.glb",
+               "city-bridges.glb", "city-streets.glb", "city-lanes.glb", "city-hills.glb"]
 
 
 def read(cd, name):
@@ -117,7 +118,7 @@ def assemble(cd):
     light = (root / "scene-light.js").read_text(encoding="utf-8")
     light += (root / "ground/burning.js").read_text(encoding="utf-8")
     page = page.replace("/*scene-light*/", light.replace("export ", ""))
-    for name in ("nav", "study", "private", "surface", "cityparts", "modules", "buildings", "districts", "vegetation", "transit",
+    for name in ("nav", "study", "private", "surface", "cityparts", "modules", "buildings", "districts", "vegetation", "transit", "cityscenery",
                  "landmarks", "geometry", "lighting", "renderer", "craft", "physics", "flight", "sprites",
                  "reflections", "murk", "storm", "battle", "portals", "sites", "camera"):
         source = (root / f"{name}.js").read_text(encoding="utf-8")
