@@ -48,8 +48,8 @@ static bool test_leadership_bonus()
 static bool test_battle_events()
 {
 	auto &state = *g_state;
-	const auto player = state.getPlayer();
-	const auto aliens = state.getAliens();
+	auto player = state.getPlayer();
+	auto aliens = state.getAliens();
 	StateRef<Building> building;
 	for (const auto &b : state.cities["CITYMAP_HUMAN"]->buildings)
 	{
@@ -71,7 +71,7 @@ static bool test_battle_events()
 	}
 	TEST_REQUIRE(squad.size() == 4, "only {0} soldiers", squad.size());
 	const StateRef<AgentType> eggType = {&state, "AGENTTYPE_MULTIWORM_EGG"};
-	const std::map<StateRef<AgentType>, int> crew = {{{&state, "AGENTTYPE_ANTHROPOD"}, 6},
+	const std::map<StateRef<AgentType>, int> crew = {{{&state, "AGENTTYPE_ANTHROPOD"}, 8},
 	                                                 {eggType, 1}};
 	const int civilians = 4;
 	Battle::beginBattle(state, false, aliens, squad, &crew, nullptr, &civilians, nullptr, building);
@@ -92,7 +92,7 @@ static bool test_battle_events()
 		                                       : (u.second->owner == aliens ? enemies : bystanders);
 		list.emplace_back(&state, u.first);
 	}
-	TEST_REQUIRE(egg && soldiers.size() == 4 && enemies.size() == 6 && !bystanders.empty(),
+	TEST_REQUIRE(egg && soldiers.size() == 4 && enemies.size() == 8 && bystanders.size() > 1,
 	             "{0} soldiers, {1} aliens, {2} civilians", soldiers.size(), enemies.size(),
 	             bystanders.size());
 	const int alien = enemies[0]->agent->type->score;
@@ -123,6 +123,31 @@ static bool test_battle_events()
 	soldiers[2]->changeOwner(state, aliens);
 	soldiers[2]->die(state, soldiers[0], false);
 	changed("turned agent killed", soldier, 0);
+
+	// What others think of the killer's organisation (TACP.EXE file 0xBB413)
+	auto killers = state.getCivilian();
+	StateRef<Organisation> marsec = {&state, "ORG_MARSEC"}, diablo = {&state, "ORG_DIABLO"},
+	                       osiron = {&state, "ORG_OSIRON"};
+	for (const int before : {-49, -50})
+	{
+		for (auto org : {aliens, marsec, diablo, osiron})
+		{
+			org->current_relations[killers] = org == aliens ? before : 0;
+		}
+		marsec->current_relations[aliens] = 75;
+		diablo->current_relations[aliens] = -50;
+		osiron->current_relations[aliens] = 74;
+		enemies.back()->die(state, bystanders[1], false);
+		enemies.pop_back();
+		const int own = std::max(-100, before - (before == -50 ? alien / 2 : alien * 3));
+		TEST_CHECK(aliens->getRelationTo(killers) == own &&
+		               marsec->getRelationTo(killers) == -(alien / 2) &&
+		               diablo->getRelationTo(killers) == alien / 4 &&
+		               osiron->getRelationTo(killers) == 0,
+		           "from {0}, worth {1}: owner {2}, ally {3}, enemy {4}, friend {5}", before, alien,
+		           aliens->getRelationTo(killers), marsec->getRelationTo(killers),
+		           diablo->getRelationTo(killers), osiron->getRelationTo(killers));
+	}
 
 	while (soldiers[3]->owner == player)
 	{

@@ -182,7 +182,7 @@ Primitive `FUN_0005faf0`: `M[A][B]` += delta, clamp +-100; no change if A is X-C
 | Government/Megapol ripple from a UFO kill | about +2 per UFO downed, +1 per outright kill | same [F06] |
 | Investigate Building on a building with all 13 crew bytes zero | owner -(5 + d) = -9 WITH ripple (Megapol building: Government about -3); no battle; Egg/Chrysalis-only (indices 0, 4) = no penalty, no battle | same, except that a building with only Eggs or Chrysalises starts a battle [F08, low, open] |
 | Alert/arrival investigation route | no cost | no cost |
-| Tactical kill (TACP `FUN_00060720`), `S` = victim score byte (humans 10) | killer -1 (fire, bleed): nothing; same org: stop; victim org's view of killer -3S (not hostile) or -S/2 (hostile <= -50); orgs allied (>= 75) to the victim -S/2; orgs hostile to the victim +S/4; victim excluded from the ally loop | fixed -30 / -5 / -5 / +2 (right only for `S` = 10) in `BattleUnit::die` (state/battle/battleunit.cpp); the victim's organisation counts as its own ally, an extra -5 per kill (**F11b, open, harsher**); friendly fire still runs the loops (F12) [F11 medium] |
+| Tactical kill (TACP `FUN_00060720`), `S` = victim score byte (humans 10) | killer -1 (fire, bleed): nothing; same org: stop; victim org's view of killer -3S (not hostile) or -S/2 (hostile <= -50); orgs allied (>= 75) to the victim -S/2; orgs hostile to the victim +S/4; victim excluded from the ally loop | same (`blameAttacker`, state/battle/battleunit.cpp) [F11, F11b, F12] |
 | "Raid Building" launch (battle kind 3) | writes X-COM's own row `M[X-COM][owner]` <= -60; the post-battle mirror rewrites row 0 from column 0, so it is transient | forces -100 at battle start (state/rules/battle/battlemap.cpp); transient too, because the post-battle code in state/battle/battle.cpp rewrites X-COM's row from each organisation's own view [F-M11 adjudicated] |
 | Org attacks X-COM (battle kind 4) | persistent `M[org][X-COM]` <= -60 (when kind 4 fires is not analysed, section 13) | absent [F09b low] |
 | Post-battle hit from the `worth` counter | tiered, on the building owner, win or lose (4.3) | absent [F10] |
@@ -494,7 +494,6 @@ Measured score profiles belong to `06-benchmark.md`; none exists yet for the bas
 | Fix key | Difference on develop | Entry |
 | --- | --- | --- |
 | NA-WEAR, parts 2 and 3 | X-COM has no max health / 3 cap per hit, and the unit's own modifier is not applied behind worn armour. | 5.4 |
-| F11b | The victim's organisation counts as its own ally: an extra -5 per kill. | 4.1 |
 | BD14a+BD16 | Losing a base kills every agent and craft present, even with a second base (original re-homes them). | 6.5 |
 | BD03 | Base-defence attackers are the building's whole crew, eggs and residents included (original: the UFO's crew minus three species). | 6.2 |
 | BD02 | Overspawn ships can start a base defence or destroy an unmanned base. | 6.1 |
@@ -524,7 +523,6 @@ Measured score profiles belong to `06-benchmark.md`; none exists yet for the bas
 | --- | --- | --- |
 | UFO_GROWTH_STOP + VC-10 | Growth stops at the Organic Factory (8th raid), not the Control Chamber (6th), and no mass assault follows the 6th raid. Fix both in one change. | 8.4, 8.5 |
 | RAID-UNITS | A Raid on an infested building fights its aliens and deletes them (original: guards only, and the crew moves next door). Harder raid, but it clears an infestation. | 2.3 |
-| F11, F12 | Per-kill relation constants are right only for victims worth 10. | 4.1 |
 | F7 | Withdrawal threshold from the role table, not the package slot. | 8.8 |
 | BD05, BD15, F2, T2 residue, slot 13 | Low-impact residues. | 6.1, 8.6, 2.1, 2.2 |
 | V-AG-14 | The original's learning tactical AI is not ported (documentation fix only). | 9.5 |

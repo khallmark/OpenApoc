@@ -5050,6 +5050,38 @@ bool BattleUnit::useSpawner(GameState &state, const AEquipmentType &item)
 	return true;
 }
 
+// How a kill changes what organisations think of the killer's (TACP.EXE file 0xBB413)
+static void blameAttacker(GameState &state, StateRef<Organisation> victim,
+                          StateRef<Organisation> attacker, int score)
+{
+	if (victim == attacker)
+	{
+		return;
+	}
+	const auto civilian = state.getCivilian();
+	if (victim != civilian)
+	{
+		const bool hostile = victim->isRelatedTo(attacker) == Organisation::Relation::Hostile;
+		victim->adjustRelationTo(state, attacker, hostile ? -(score / 2) : -score * 3);
+	}
+	for (auto &org : state.organisations)
+	{
+		if (org.first == victim.id || org.first == civilian.id)
+		{
+			continue;
+		}
+		const auto relation = org.second->isRelatedTo(victim);
+		if (relation == Organisation::Relation::Allied)
+		{
+			org.second->adjustRelationTo(state, attacker, -(score / 2));
+		}
+		else if (relation == Organisation::Relation::Hostile)
+		{
+			org.second->adjustRelationTo(state, attacker, score / 4);
+		}
+	}
+}
+
 void BattleUnit::die(GameState &state, StateRef<BattleUnit> attacker, bool violently)
 {
 	auto attackerOrg = attacker ? attacker->agent->owner : nullptr;
@@ -5126,34 +5158,9 @@ void BattleUnit::die(GameState &state, StateRef<BattleUnit> attacker, bool viole
 			    10 * state.current_battle->leadershipBonus[attackerOrg]);
 		}
 	}
-	// Adjust relationships
 	if (attacker)
 	{
-		// If we're hostile to attacker - lose 5 points
-		if (ourOrg->isRelatedTo(attackerOrg) == Organisation::Relation::Hostile)
-		{
-			ourOrg->adjustRelationTo(state, attackerOrg, -5.0f);
-		}
-		// If we're not hostile to attacker - lose 30 points
-		else
-		{
-			ourOrg->adjustRelationTo(state, attackerOrg, -30.0f);
-		}
-		// Our allies lose 5 points, enemies gain 2 points
-		for (auto &org : state.organisations)
-		{
-			if (org.first != attackerOrg.id && org.first != state.getCivilian().id)
-			{
-				if (org.second->isRelatedTo(ourOrg) == Organisation::Relation::Hostile)
-				{
-					org.second->adjustRelationTo(state, attackerOrg, 2.0f);
-				}
-				else if (org.second->isRelatedTo(ourOrg) == Organisation::Relation::Allied)
-				{
-					org.second->adjustRelationTo(state, attackerOrg, -5.0f);
-				}
-			}
-		}
+		blameAttacker(state, owner, attacker->owner, agent->type->score);
 	}
 	// Score for death/kill. A brainsucked or controlled unit counts for whoever controls it
 	// (TACP.EXE file 0xBB364 reads the organisation that taking control overwrites).
@@ -5248,34 +5255,8 @@ void BattleUnit::fallUnconscious(GameState &state, StateRef<BattleUnit> attacker
 	{
 		if (config().getBool("OpenApoc.Mod.StunHostileAction"))
 		{
-			auto attackerOrg = attacker->agent->owner;
-			auto ourOrg = agent->owner;
-
-			// If we're hostile to attacker - lose 3 points
-			if (ourOrg->isRelatedTo(attackerOrg) == Organisation::Relation::Hostile)
-			{
-				ourOrg->adjustRelationTo(state, attackerOrg, -3.0f);
-			}
-			// If we're not hostile to attacker - lose 20 points
-			else
-			{
-				ourOrg->adjustRelationTo(state, attackerOrg, -20.0f);
-			}
-			// Our allies lose 3 points, enemies gain 1.5 points
-			for (auto &org : state.organisations)
-			{
-				if (org.first != attackerOrg.id && org.first != state.getCivilian().id)
-				{
-					if (org.second->isRelatedTo(ourOrg) == Organisation::Relation::Hostile)
-					{
-						org.second->adjustRelationTo(state, attackerOrg, 1.5f);
-					}
-					else if (org.second->isRelatedTo(ourOrg) == Organisation::Relation::Allied)
-					{
-						org.second->adjustRelationTo(state, attackerOrg, -3.0f);
-					}
-				}
-			}
+			// Not in the original: three fifths of what a kill costs
+			blameAttacker(state, owner, attacker->owner, agent->type->score * 3 / 5);
 		}
 	}
 	sendAgentEvent(state, GameEventType::AgentUnconscious, true);

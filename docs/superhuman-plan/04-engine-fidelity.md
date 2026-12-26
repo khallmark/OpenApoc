@@ -28,6 +28,7 @@ The rules reached develop on 2026-12-17 in three squashed commits: `405dff46` (c
 | `SCORE-C1`, `SCORE-C4`, `SCORE-C6` | Research and incident points are booked in the simulation. A downed craft scores once. A falling craft is not charged for the buildings it hits. | `research.cpp` `Lab::update`; `building.cpp` `Building::detect`; `vehicle.cpp` `adjustRelationshipOnDowned`, `updateFalling` | `test_starting_base` `checkLabWork`; `test_city_rules` `detection_ufo2p_rules`, `downed_craft_scores_once`, `falling_craft_costs_no_city_damage` | AI-1695 | An X-COM craft lost to a crash without an attacker costs nothing. The original's only callers are in its projectile code, so this probably matches. |
 | `SCORE-C0` (`TD17`, `TD18`) | Killing anyone who is not hostile costs their value. The leadership bonus is 0 once 30 times the casualty points exceed 1,000. Stunned enemies, eggs and chrysalises score with or without storage. A brainsucked agent costs three times its value, once. Only equipment left behind in a lost battle counts as lost. | `battle.cpp` `BattleScore`, `Battle::finishBattle`; `battleunit.cpp` `BattleUnit::die`; `battleunitmission.cpp` | `test_battle_score` | AI-1696 | Not done: points for enemies still standing after a forced win in the Alien Dimension (Part D2, not decoded), and a Corporate Boss worth 0. |
 | `F02+F05` (`F01`, `F06`, `T13`), `F15b`, `BD09`, `F17` | Relations are whole numbers with the original's ripple. An aimed hit on a building costs 5, or 25 if it destroys the part; a stray one 0 or 5. A craft destroyed costs 10, a UFO forced down 20. A rift treaty adds 25. A relation of -50 is hostile, except for the funding cut. Bribes follow the original's price. | `organisation.cpp` `adjustRelationTo`, `isRelatedTo`, `costOfBribeBy`, `signTreatyWith`; `scenery.cpp` `handleCollision`; `vehicle.cpp` `adjustRelationshipOnDowned` | `test_org_relations`; `test_diplomacy`; `test_organisation`; `test_city_rules` `building_hits_offend_by_intent` | AI-1699 | A building that holds only Eggs or Chrysalises still starts a battle (`F08`). |
+| `F11` (`F11b`, `F12`) | A battle kill costs three times the victim's value with its organisation, or half if that is hostile, half with its allies, and brings a quarter with its enemies. A kill by the victim's own side changes nothing. | `battleunit.cpp` `blameAttacker` | `test_battle_score` `battle_events` | AI-1700 | Stunning costs nothing unless `StunHostileAction` is on. The original's rule for stunning is not decoded (`F22`). |
 | `T1` | Takeover only if `rand(0..100) < raw - 100`; raw is twice the displayed percentage. Nothing flips at raw 100 or less: "displayed 49 or less" is safe. | `game/state/shared/organisation.cpp` `Organisation::takeOver` | `test_organisation` `takeover_roll_ufo2p_rules` | `dc0a0409` | No rate check at raw 200; nothing at 0, 1, 50. |
 | `T2` | Each organisation is tested once every 5 hours. | `organisation.h` `TICKS_PER_TAKEOVER_ATTEMPT` | same | `dc0a0409` | Random phase per organisation instead of the original's slot order; not limited to the human city. Fidelity only; no fix planned. |
 | `SCORE-C2` (`BD07`, `T12`) | The original's detection roll; crew weight x100 on Day 1 before 16:00; no forced detection of X-COM buildings. | `building.cpp` `Building::detect`, `updateDetection` | `test_city_rules` `detection_ufo2p_rules`, `detection_weights_from_exe` | `bc4bf2c5` | A timer per building (110 minutes at Superhuman) instead of five buildings every 5 minutes. |
@@ -49,11 +50,11 @@ The rules reached develop on 2026-12-17 in three squashed commits: `405dff46` (c
 
 | Engine is | Keys, in fix order | Blocks |
 | --- | --- | --- |
-| harsher | `NA-WEAR` parts 2 and 3; `BD14a+BD16`; `BD03` (`BD05`); `F11b` (`F12`) | 3.1 |
+| harsher | `NA-WEAR` parts 2 and 3; `BD14a+BD16`; `BD03` (`BD05`) | 3.1 |
 | softer | `BD08` (`BD10`, `BD11`); `BD04+TD10+TD8+TD9` (`BD18`); `RR-12+RR-13`; `V-AG-01` (`V-AG-02`, `V-AG-04`); `RR-09+RR-10+F-M12`; `F-M7`; `T10`; `F9`; `F6` reset; `BD13`; `BD14b` (`F-M13`, `F10`) | 3.2 |
 | harsher, endgame | `TD12` (`TD13`); `T4/F14` (`F21`, `VC-11`); `BD02` | 3.3 |
 | pair, endgame | `UFO_GROWTH_STOP+VC-10` (`RR-15`, `VC-9`, `F4`, `F5`): the stop is late (harsher) and the wave is missing (softer) | 3.3 |
-| neutral or mixed | `F11`; `F7`; `RAID-UNITS` (new key); `V-AG-14` (do not port) | 3.4 |
+| neutral or mixed | `F7`; `RAID-UNITS` (new key); `V-AG-14` (do not port) | 3.4 |
 
 Findings that match, or are low-impact with no action, are in `evidence/findings-summary.md` (193 rows).
 
@@ -76,7 +77,7 @@ Each block has up to six parts. **Original:** the 1997 rule. **Engine:** what de
 
 ### 3.1 First group: the engine is harsher than the original
 
-Order: `NA-WEAR` parts 2 and 3, `BD14a+BD16`, `BD03`, then the three small ones. Then re-baseline.
+Order: `NA-WEAR` parts 2 and 3, `BD14a+BD16`, `BD03`, then the small ones. Then re-baseline.
 
 #### `NA-WEAR` - natural armour wears, and hits on X-COM are capped
 
@@ -125,10 +126,6 @@ Order: `NA-WEAR` parts 2 and 3, `BD14a+BD16`, `BD03`, then the three small ones.
 - **Test first.** New `tests/test_base_defence_force.cpp`, `ufo_attackers`: the ten types give the counts above; residents neither join nor leave.
 - **Play.** Garrison sizing in 03 can then use 4 to 22 attackers instead of "up to 36".
 - **Risk.** The cap code is shared with the roster bundle (3.2).
-
-#### `F11b` - a victim is not its own ally
-
-- **`F11b`. Original:** the victim's organisation is left out of the "allies of the victim" loop; a kill by the victim's own organisation changes nothing. [EXE TACP `FUN_00060720`] **Engine:** the loop leaves out only the attacker's organisation and Civilians, so the victim's organisation, which is allied to itself, pays 5 twice: 35 instead of 30, or 10 instead of 5. [ENGINE `battleunit.cpp` `BattleUnit::die`] **Change:** exclude the victim's organisation; skip the block when attacker and victim share one. The stun block further down the same file has the same loop; fix both. **Test first:** `kill_victim_not_own_ally` in `test_org_relations.cpp` (Government 60 ends at 30, not 25). **Play:** none.
 
 ### 3.2 Softer group: the engine is easier than the original
 
@@ -218,7 +215,6 @@ Order: `TD12`, `T4/F14`, then the growth stop and the wave in one commit, then `
 
 ### 3.4 Neutral keys: any time, each proven by its test alone
 
-- **`F11`. Original:** per-kill relation changes scale with the victim's score value S (humans 10): -3S or -S/2 for the victim's organisation, -S/2 for its allies, +S/4 for its enemies. [EXE TACP `FUN_00060720`] **Engine:** constants right only for S = 10. [ENGINE `battleunit.cpp` `BattleUnit::die`] **Test first:** `per_kill_constants` (a Queenspawn kill gives +12, not +2). Lands with `F11b`.
 - **`F7`. Original:** a UFO breaks off when its health is between crash health and constitution x the package slot's percentage. [EXE `FUN_0006da88`] **Engine:** the percentage comes from `UFO_WITHDRAW_HEALTH_PERCENT_BY_ROLE`; the original's formula exists as `VehicleMission::incursionTypeThreshold`, called only by tests. **Test first:** `withdrawal_band_per_hull`.
 - **`RAID-UNITS`. Original:** the Raid button fields X-COM and the owner's guards only, no aliens and no civilians, and afterwards moves the building's whole alien crew to one neighbour. [EXE `FUN_000ac348` kind 3, file offsets `0xac5e1` to `0xac5f5`; `FUN_000b32ac` call at `0xb3792`; static reading; upstream #1738 agrees] **Engine:** a `RaidHumans` battle takes the building's crew into the fight and deletes it. [ENGINE `battlemap.cpp` `BattleMap::createBattle`, the raid branch; `battle.cpp` `Battle::finishBattle`] **Change:** spawn no aliens in that branch; leave the crew for `relocateAliens`. **Test first:** `raid_fields_no_aliens` in `test_battle_original_rules.cpp` (an infested building: no alien unit in the battle; afterwards its crew is in one neighbour). **Play:** today a Cult raid on an infested temple also fights its aliens, and clears them; after the fix it meets guards only and clears nothing (01, EC-16 to EC-23). Mixed for the player.
 - **`V-AG-14`.** The original's battle AI refits a model after each battle; the engine uses fixed heuristics. Do not port (section 5).
