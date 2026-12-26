@@ -66,7 +66,7 @@ def main() -> int:
     path = f"{HERE / 'bin'}{os.pathsep}{os.environ.get('PATH', '')}"
     try:
         subprocess.run([sys.executable, HERE / 'tools/bake_battle3d.py', cd.resolve(), fresh],
-                       check=True, env={**os.environ, 'PATH': path, 'PYTHONUTF8': '1'})
+                       check=True, env={**os.environ, 'PATH': path, 'PYTHONUTF8': '1', 'PYTHONDONTWRITEBYTECODE': '1'})
     except subprocess.CalledProcessError:
         shutil.rmtree(fresh, ignore_errors=True)
         print('That did not work. Is this an image of the X-COM: Apocalypse disc? 3D battles stay off.')
