@@ -1,0 +1,202 @@
+name: Downloads
+
+# Builds the Mac, Windows and Linux downloads from one revision. It uploads them to the
+# workflow run only. Putting them in a release is a separate, manual step.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['.github/workflows/downloads.yml', 'tools/downloads/**']
+
+permissions:
+  contents: read
+
+jobs:
+  data:
+    # Everything that is the same on all systems: the tables read from the original CD, and
+    # the 3D models from the model library.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libsdl2-dev libboost-locale-dev libboost-program-options-dev libvorbis-dev ninja-build libunwind-dev pipx
+          pipx install uv
+      - name: Download minimal cd image
+        run: |
+          curl -fsS --retry 3 http://s2.jonnyh.net/pub/cd_minimal.iso.xz -o data/cd.iso.xz
+          echo "4e0e93a4110c2e52778d1468b96d02bd062324121773c345913ebf6852000631  data/cd.iso.xz" | sha256sum -c -
+          xz -d data/cd.iso.xz
+      - name: Extract the game tables
+        run: |
+          cmake -S . -B build -GNinja -DCMAKE_BUILD_TYPE=Release -DENABLE_TESTS=OFF -DBUILD_LAUNCHER=OFF
+          cmake --build build --target extract-data mod-crashing-vehicles mod-offroad_vehicles
+          rm data/cd.iso
+      - name: Bake the 3D models
+        run: |
+          mkdir -p data/mods/live3d/battle
+          uv run tools/bake_live3d.py data/mods/live3d/models.dat
+          uv run tools/bake_battle_models.py data/mods/live3d/battle/models.dat
+          ls -l data/mods/live3d data/mods/live3d/battle
+      - run: git status --short --ignored
+      - run: tar -czf data.tar.gz data
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: data
+          path: data.tar.gz
+          compression-level: 0
+
+  windows:
+    needs: data
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2
+        with:
+          msystem: UCRT64
+          path-type: inherit
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-SDL2 mingw-w64-ucrt-x86_64-boost mingw-w64-ucrt-x86_64-libvorbis
+            mingw-w64-ucrt-x86_64-qt6-base mingw-w64-ucrt-x86_64-qt6-tools mingw-w64-ucrt-x86_64-angleproject
+            mingw-w64-ucrt-x86_64-pkgconf zip
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+      - name: Build
+        run: |
+          cmake -S . -B build -GNinja -DCMAKE_BUILD_TYPE=Release -DENABLE_TESTS=OFF -DEXTRACT_DATA=OFF \
+            -DBUILD_EXTRACTOR=OFF -DBUILD_IMAGEDUMP=OFF -DBUILD_SERIALIZATIONTOOL=OFF \
+            -DANGLE_DIR="$(cygpath -m /ucrt64)"
+          cmake --build build --target OpenApoc OpenApoc_Launcher OpenApoc_Live3d -- -k 0
+      - name: Pack the 3D battle kit
+        shell: bash
+        run: |
+          python -m pip install -q uv
+          tools/downloads/kit.sh kit
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: data
+      - name: Package
+        run: |
+          temp="$(cygpath "$RUNNER_TEMP")"
+          tar -xzf data.tar.gz -C "$temp"
+          tools/downloads/package.sh windows build "$temp/data" kit OpenApoc-Windows
+          zip -qr OpenApoc-Windows.zip OpenApoc-Windows
+      - name: Start the programs without MSYS2
+        shell: pwsh
+        working-directory: OpenApoc-Windows
+        run: |
+          $env:PATH = "$env:SystemRoot\System32"
+          $game = Start-Process .\OpenApoc.exe --help -PassThru
+          if (!$game.WaitForExit(60000) -or $game.ExitCode -lt 0) { throw "OpenApoc.exe: $($game.ExitCode)" }
+          $launcher = Start-Process .\OpenApoc_Launcher.exe -PassThru
+          if ($launcher.WaitForExit(15000)) { throw "OpenApoc_Launcher.exe: $($launcher.ExitCode)" }
+          $launcher.Kill()
+          & prepare-battles\python\python.exe -c 'import ctypes, os; os.add_dll_directory(os.getcwd()); ctypes.CDLL(os.path.abspath("data/mods/live3d/tiles.dll"))'
+          if ($LASTEXITCODE) { throw 'tiles.dll does not load' }
+          & prepare-battles\bin\node.exe --version
+          if ($LASTEXITCODE) { throw 'Node does not start' }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: OpenApoc-Windows
+          path: OpenApoc-Windows.zip
+          compression-level: 0
+
+  macos:
+    needs: data
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+          persist-credentials: false
+      # The runner's own Node needs Homebrew libraries that a player does not have.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+      - name: Install dependencies
+        run: |
+          brew install ninja pkg-config dylibbundler
+          git clone -q https://github.com/microsoft/vcpkg "$RUNNER_TEMP/vcpkg"
+          "$RUNNER_TEMP/vcpkg/bootstrap-vcpkg.sh" -disableMetrics
+          echo "VCPKG_ROOT=$RUNNER_TEMP/vcpkg" >> "$GITHUB_ENV"
+          tools/fetch_angle.sh
+      - name: Build
+        run: |
+          cmake -S . -B build -GNinja -DCMAKE_BUILD_TYPE=Release -DENABLE_TESTS=OFF -DEXTRACT_DATA=OFF \
+            -DBUILD_LAUNCHER=OFF -DUSE_SYSTEM_QT=ON -DBUILD_EXTRACTOR=OFF -DBUILD_IMAGEDUMP=OFF -DBUILD_SERIALIZATIONTOOL=OFF \
+            -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
+            -DVCPKG_OVERLAY_TRIPLETS="$PWD/cmake/vcpkg-triplets" -DVCPKG_TARGET_TRIPLET=arm64-osx-static
+          cmake --build build --target OpenApoc OpenApoc_Live3d
+          otool -L build/bin/OpenApoc.app/Contents/MacOS/OpenApoc build/mods/live3d/tiles.*
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: data
+      - name: Package
+        run: |
+          brew install uv
+          tools/downloads/kit.sh kit
+          tar -xzf data.tar.gz -C "$RUNNER_TEMP"
+          tools/downloads/package.sh macos build "$RUNNER_TEMP/data" kit OpenApoc-Mac
+          ditto -c -k --keepParent OpenApoc-Mac OpenApoc-Mac.zip
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: OpenApoc-Mac
+          path: OpenApoc-Mac.zip
+          compression-level: 0
+
+  linux:
+    needs: data
+    runs-on: ubuntu-24.04
+    # An older system than the runner's, so that the game starts on more distributions.
+    container: debian:12
+    steps:
+      - name: Install dependencies
+        run: |
+          apt-get update
+          apt-get install -y git curl ca-certificates g++ ninja-build pkg-config python3-pip patchelf file \
+            libsdl2-dev libboost-locale-dev libboost-program-options-dev libvorbis-dev libunwind-dev \
+            qt6-base-dev libegl-dev libgles-dev libgl-dev
+          pip install --break-system-packages 'cmake>=3.30,<4'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Build
+        run: |
+          # The checkout belongs to the user outside the container.
+          git config --global --add safe.directory '*'
+          cmake -S . -B build -GNinja -DCMAKE_BUILD_TYPE=Release -DENABLE_TESTS=OFF -DEXTRACT_DATA=OFF \
+            -DBUILD_EXTRACTOR=OFF -DBUILD_IMAGEDUMP=OFF -DBUILD_SERIALIZATIONTOOL=OFF
+          cmake --build build --target OpenApoc OpenApoc_Launcher OpenApoc_Live3d
+          ldd build/bin/OpenApoc
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: data
+      - name: Package
+        shell: bash
+        run: |
+          pip install --break-system-packages uv
+          tools/downloads/kit.sh kit
+          tar -xzf data.tar.gz -C /tmp
+          tools/downloads/package.sh linux build /tmp/data kit OpenApoc-Linux
+          tar -czf OpenApoc-Linux.tar.gz OpenApoc-Linux
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: OpenApoc-Linux
+          path: OpenApoc-Linux.tar.gz
+          compression-level: 0

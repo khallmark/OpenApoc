@@ -1,10 +1,13 @@
 #include "game/ui/tileview/live3d/battle.h"
 #include "battlestamps.h"
 #include "game/ui/tileview/burning.h"
+#include <SDL_filesystem.h>
+#include <SDL_stdinc.h>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
+#include <fstream>
 #include <glm/gtc/type_ptr.hpp>
 #include <iostream>
 
@@ -179,6 +182,18 @@ void shots(const OABattleFrame &frame, const GroundCamera &camera, GroundFx &fx)
 		fx.beams.push_back(1);
 	}
 }
+
+// The tilesets hold art from the CD, so a download comes without them. Its player prepares them
+// with tools/downloads/prepare_battles.py, which can't write into every installed game.
+std::string tilesetPacks(const std::string &beside, const std::string &tileset)
+{
+	if (std::ifstream(beside + tileset + ".bin"))
+		return beside;
+	auto *folder = SDL_GetPrefPath("OpenApoc", "OpenApoc");
+	const auto own = folder ? folder + std::string("live3d-battle/") : beside;
+	SDL_free(folder);
+	return own;
+}
 } // namespace
 
 BattleScene::BattleScene(const std::string &directory) : directory(directory) {}
@@ -190,8 +205,8 @@ bool BattleScene::draw(OABattleFrame &frame, OATileImage &image)
 		return false;
 	if (!tiles)
 	{
-		tiles = mkup<BattleTiles>(directory + "/battle/" + frame.tileset + ".bin",
-		                          directory + "/battle/props.dat");
+		const auto packs = tilesetPacks(directory + "/battle/", frame.tileset);
+		tiles = mkup<BattleTiles>(packs + frame.tileset + ".bin", packs + "props.dat");
 		people = mkup<People>(directory + "/battle/models.dat");
 		// Without models the classic view shows more than an empty map would.
 		if (people->empty())
