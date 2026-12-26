@@ -19,13 +19,18 @@ jobs:
         echo "4e0e93a4110c2e52778d1468b96d02bd062324121773c345913ebf6852000631  data/cd.iso.xz" | sha256sum -c -
         xz -d data/cd.iso.xz
         sudo apt-get update -q && sudo apt-get install -yq $DEPS
-        CC=gcc-14 CXX=g++-14 cmake -S . -B "$RUNNER_TEMP/b" -DCMAKE_BUILD_TYPE=Release -GNinja -DUSE_PCH=ON
-        ninja -C "$RUNNER_TEMP/b" test_tile_renderer
-        tar -C "$RUNNER_TEMP/b" -czf t.tgz bin/test_tile_renderer mods tests/tile-fixture
+        mkdir -p "$RUNNER_WORKSPACE/build"
+        cd "$RUNNER_WORKSPACE/build"
+        CC=gcc-14 CXX=g++-14 cmake "$GITHUB_WORKSPACE" -DCMAKE_BUILD_TYPE=Release -GNinja -DUSE_PCH=ON
+        cmake --build . --config Release
+        # The same paths as in CI, without what only the build needs.
+        tar -C "$RUNNER_WORKSPACE" --exclude=.git --exclude='*.o' --exclude='*.a' --exclude='*.gch' -cf - build "$(basename "$GITHUB_WORKSPACE")" | zstd -T0 -3 -q -o "$RUNNER_TEMP/t.tar.zst"
+        ls -lh "$RUNNER_TEMP/t.tar.zst"
     - uses: actions/upload-artifact@v4
       with:
         name: t
-        path: t.tgz
+        path: ${{ runner.temp }}/t.tar.zst
+        compression-level: 0
         retention-days: 1
   repeat:
     needs: build
@@ -39,21 +44,28 @@ jobs:
     - uses: actions/download-artifact@v4
       with:
         name: t
-    - run: |
-        # A stalled mirror must not use up the job.
+        path: ${{ runner.temp }}
+    - working-directory: ${{ runner.workspace }}
+      run: |
         for try in 1 2 3; do
           timeout 240 sudo sh -c "apt-get update -q && apt-get install -yq $DEPS" >/dev/null && break
           sudo dpkg --configure -a || true
         done
-        tar xzf t.tgz
+        tar --zstd -xf "$RUNNER_TEMP/t.tar.zst"
         cpu=$(lscpu | sed -n 's/^Model name: *//p')
-        export EGL_PLATFORM=surfaceless
+        cd build
         bad=0
-        for i in $(seq 12); do
+        run() { # <name> <ctest arguments>
+          name=$1; shift; r=0
+          ctest -C Release --output-on-failure "$@" >out.log 2>&1 || r=$?
+          echo "DIAG $name rc=$r cpu=$cpu $(grep -E 'test_(city_explorer|tile_renderer) \.' out.log | sed -E 's/ \.+/ /; s/ +/ /g' | tr '\n' '|')"
+          if [ $r != 0 ]; then bad=1; tail -60 out.log | sed 's/^/DIAG-OUT /'; fi
+        }
+        # First exactly as in CI, on a machine that never ran them.
+        run first -I 1,23
+        for i in 1 2 3 4 5; do
+          run warm$i -R '^test_(city_explorer|tile_renderer)$'
           rm -rf ~/.cache/mesa_shader_cache*
-          s=$(date +%s.%N); r=0
-          ./bin/test_tile_renderer "$PWD/mods/voxel/tiles.so" "$PWD/tests/tile-fixture" "$PWD/mods/live3d/tiles.so" >out.log 2>&1 || r=$?
-          echo "DIAG run $i rc=$r $(echo "$(date +%s.%N)-$s" | bc)s cpu=$cpu"
-          if [ $r != 0 ]; then bad=1; sed 's/^/DIAG out /' out.log | tail -40; fi
+          run cold$i -R '^test_(city_explorer|tile_renderer)$'
         done
         exit $bad
