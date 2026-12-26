@@ -37,7 +37,7 @@ Pirated disc images and archives are not supported and will cause issues such as
 ## Key Features
 
 * [![Julian Gollop](https://img.shields.io/reddit/user-karma/combined/JulianGollop?style=social)](https://www.reddit.com/user/JulianGollop/) "Yes, I am aware of the openApoc project and I very much do support it." — [Julian Gollop, Reddit AMA (2017)](https://www.reddit.com/r/PhoenixPoint/comments/60tn6x/i_am_the_designer_of_xcom_and_phoenix_point_ask/)
-* Full modding capability - You can add or change almost anything!
+* Full modding capability - You can add or change almost anything! See [Make a mod](docs/modding.md).
 * Options for modding that allow opportunity to make OpenApoc:
   * More balanced
   * More diverse

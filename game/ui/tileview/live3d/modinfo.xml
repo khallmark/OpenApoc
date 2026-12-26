@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <openapoc_modinfo>
-  <name>Live 3D city</name>
+  <name>3D view</name>
   <id>org.openapoc.live3d</id>
   <version>1</version>
-  <description>Play the city from any angle. Requires Game.TileRenderer=live3d.</description>
+  <description>Shows the city and battles in 3D. Press Q and E to turn the view.</description>
 </openapoc_modinfo>

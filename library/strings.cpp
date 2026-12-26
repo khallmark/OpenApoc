@@ -4,12 +4,22 @@
 #include <boost/locale/encoding_utf.hpp>
 #include <boost/locale/message.hpp>
 #include <cctype>
+#include <map>
 
 namespace OpenApoc
 {
 
+static std::map<UString, UString> textOverrides;
+
+void setTextOverride(const UString &str, const UString &text) { textOverrides[str] = text; }
+void clearTextOverrides() { textOverrides.clear(); }
+
 UString tr(const UString &str, const UString domain)
 {
+	if (auto found = textOverrides.find(str); found != textOverrides.end())
+	{
+		return found->second;
+	}
 	return UString(boost::locale::translate(str).str(domain));
 }
 

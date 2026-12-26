@@ -234,6 +234,17 @@ bool FileSystem::addPath(const UString &newPath)
 	}
 }
 
+bool FileSystem::removePath(const UString &path)
+{
+	if (PHYSFS_unmount(path.c_str()))
+	{
+		return true;
+	}
+	LogWarning("Failed to remove resource dir \"{0}\", error: {1}", path,
+	           PHYSFS_getErrorByCode(PHYSFS_getLastErrorCode()));
+	return false;
+}
+
 FileSystem::FileSystem(std::vector<UString> paths)
 {
 	// FIXME: Is this the right thing to do that?

@@ -92,7 +92,7 @@ std::optional<ModInfo> ModInfo::getInfo(const UString &path)
 	{
 		for (const auto node : requiresNode.children("entry"))
 		{
-			info.requirements().push_back(node.value());
+			info.requirements().push_back(node.text().get());
 		}
 	}
 
@@ -101,7 +101,7 @@ std::optional<ModInfo> ModInfo::getInfo(const UString &path)
 	{
 		for (const auto node : conflictsNode.children("entry"))
 		{
-			info.conflicts().push_back(node.value());
+			info.conflicts().push_back(node.text().get());
 		}
 	}
 

@@ -46,4 +46,7 @@ class MessageBox : public Stage
 	void render() override;
 	bool isTransition() override;
 };
+
+// Tell the player about the problems reported since the last call, if any
+void showProblems();
 }; // namespace OpenApoc

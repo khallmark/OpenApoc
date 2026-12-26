@@ -54,6 +54,7 @@ class Framework
 	UString language;
 	UString languageCountry;
 	uint64_t frameNumber = 0;
+	std::vector<UString> modDataPaths;
 
   public:
 	std::unique_ptr<Data> data;
@@ -160,6 +161,7 @@ class Framework
 	UString getDataDir() const;
 	UString getCDPath() const;
 
+	// Add the files of the enabled mods, instead of those added before
 	void setupModDataPaths();
 	const UString &getLanguage() const { return this->language; };
 	const UString &getLanguageCountry() const { return this->languageCountry; };

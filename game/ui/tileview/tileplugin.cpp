@@ -1,6 +1,8 @@
 #include "game/ui/tileview/tileplugin.h"
 #include "framework/configfile.h"
+#include "framework/filesystem.h"
 #include "framework/image.h"
+#include "framework/mods.h"
 #include "framework/options.h"
 #include "framework/palette.h"
 #include "framework/renderer.h"
@@ -25,6 +27,7 @@
 #include "game/state/tilemap/tileobject_shadow.h"
 #include "game/state/tilemap/tileobject_vehicle.h"
 #include "game/ui/tileview/citymesh.h"
+#include "library/strings_format.h"
 #include <SDL_loadso.h>
 #include <algorithm>
 #include <cmath>
@@ -55,7 +58,41 @@ void attitude(OASceneObject &object, VehicleType::Banking banking, Vec3<float> v
 	               : banking == Banking::Descending ? -.24f
 	                                                : 0;
 }
+
+UString toldFailure;
 } // namespace
+
+bool TilePlugin::provides(const UString &path)
+{
+	std::error_code error;
+	return !path.empty() && fs::exists(path + "/tiles" TILE_PLUGIN_SUFFIX, error);
+}
+
+UString TilePlugin::chosen() { return rendererMod.get(); }
+
+void TilePlugin::choose(const UString &folder)
+{
+	rendererMod.set(folder);
+	toldFailure.clear();
+}
+
+void TilePlugin::reportFailure(void *library, UString reason)
+{
+	// A module may know better, and its text goes away with it
+	using Problem = const char *(*)();
+	if (auto problem = library ? reinterpret_cast<Problem>(
+	                                 SDL_LoadFunction(library, "openapoc_tile_renderer_problem"))
+	                           : nullptr)
+	{
+		if (auto text = problem())
+			reason = text;
+	}
+	if (reason.empty() || reason == toldFailure)
+		return;
+	toldFailure = reason;
+	reportProblem(
+	    format(tr("The 3D view cannot start, so the game uses the Classic view. {0}"), reason));
+}
 
 void *TilePlugin::open(UString &path)
 {
@@ -67,13 +104,13 @@ void *TilePlugin::open(UString &path)
 	        "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") != UString::npos ||
 	    std::find(mods.begin(), mods.end(), name) == mods.end())
 	{
-		LogWarning("Tile renderer must name an enabled mod folder: {0}", name);
+		reportFailure(nullptr, format(tr("The mod {0} is not on."), name));
 		return nullptr;
 	}
-	path = Options::modPath.get() + "/" + name;
+	path = findModPath(name);
 	auto library = SDL_LoadObject((path + "/tiles" TILE_PLUGIN_SUFFIX).c_str());
 	if (!library)
-		LogWarning("Cannot load tile renderer {0}: {1}", name, SDL_GetError());
+		reportFailure(nullptr, SDL_GetError());
 	return library;
 }
 
@@ -94,7 +131,9 @@ up<TilePlugin> TilePlugin::load()
 		    api->objectSize != sizeof(OASceneObject) || !api->create || !api->destroy ||
 		    !api->scene || !api->strike || !(plugin->instance = api->create(path.c_str())))
 		{
-			LogWarning("Cannot initialize v2 tile renderer {0}, using classic", name);
+			reportFailure(plugin->library, format(tr("The mod {0} does not fit this version of the "
+			                                         "game or cannot use the graphics card."),
+			                                      name));
 			return nullptr;
 		}
 		plugin->api2 = api;
@@ -108,7 +147,8 @@ up<TilePlugin> TilePlugin::load()
 	if (!api || !api->create || !api->destroy || (!api->city && !api->object) ||
 	    !(plugin->instance = api->create(path.c_str())))
 	{
-		LogWarning("Cannot initialize v1 tile renderer {0}, using classic", name);
+		reportFailure(plugin->library,
+		              format(tr("The mod {0} does not fit this version of the game."), name));
 		return nullptr;
 	}
 	LogInfo("Loaded v1 tile renderer {0}", name);
@@ -892,7 +932,10 @@ bool TilePlugin::scene(Renderer &r, const GameState &state, Vec2<int> size,
 	    fire ? fire->scene(instance, &frame, &result, firing.data(), int(firing.size()))
 	         : api2->scene(instance, &frame, &result);
 	if (!drawn || !result.rgba || result.width != size.x || result.height != size.y)
+	{
+		reportFailure(library);
 		return false;
+	}
 	for (const auto &object : objects)
 		if (object.id)
 		{

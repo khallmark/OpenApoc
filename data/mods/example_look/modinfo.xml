@@ -1,0 +1,9 @@
+<?xml version="1.0"?>
+<openapoc_modinfo>
+	<name>Example: new look and sound</name>
+	<author>OpenApoc team</author>
+	<version>1</version>
+	<description>Changes art and sound. The main menu gets a new picture and buttons get a new click.</description>
+	<id>org.openapoc.example_look</id>
+	<datapath>data</datapath>
+</openapoc_modinfo>

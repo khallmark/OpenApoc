@@ -2,9 +2,11 @@
 #include "framework/configfile.h"
 #include "framework/filesystem.h"
 #include "framework/framework.h"
+#include "framework/mods.h"
 #include "framework/options.h"
 #include "framework/serialization/serialize.h"
 #include "game/state/gamestate.h"
+#include "library/strings_format.h"
 #include "version.h"
 #include <algorithm>
 #include <sstream>
@@ -36,52 +38,22 @@ static std::map<SaveType, UString> saveTypeNames{{SaveType::Manual, "New saved g
                                                  {SaveType::Quick, "Quicksave"},
                                                  {SaveType::Auto, "Autosave"}};
 
-std::shared_future<void> SaveManager::loadGame(const SaveMetadata &metadata,
-                                               sp<GameState> state) const
+std::shared_future<void> SaveManager::loadGame(const SaveMetadata &metadata, sp<GameState> state,
+                                               sp<bool> failed) const
 {
-	return loadGame(metadata.getFile(), state);
-}
-
-std::shared_future<void> SaveManager::loadGame(const UString &savePath, sp<GameState> state) const
-{
-	UString saveArchiveLocation = savePath;
-	auto loadTask = fw().threadPoolEnqueue(
-	    [saveArchiveLocation, state]() -> void
+	return fw().threadPoolEnqueue(
+	    [path = metadata.getFile(), name = metadata.getName(), state, failed]() -> void
 	    {
-		    if (!state->loadGame(saveArchiveLocation))
+		    if (!state->loadGame(path))
 		    {
-			    LogError("Failed to load '{0}'", saveArchiveLocation);
+			    // Do not initState() half a state, it would crash
+			    *failed = true;
+			    reportProblem(
+			        format(tr("The saved game \"{0}\" is damaged and cannot be loaded."), name));
 			    return;
 		    }
 		    state->initState();
-		    return;
 	    });
-
-	return loadTask;
-}
-
-std::shared_future<void> SaveManager::loadSpecialSave(const SaveType type,
-                                                      sp<GameState> state) const
-{
-	if (type == SaveType::Manual)
-	{
-		LogError("Cannot load automatic save for type {0}", static_cast<int>(type));
-		return std::async(std::launch::deferred, []() -> void { return; });
-	}
-
-	UString saveName;
-
-	try
-	{
-		saveName = saveTypeNames.at(type);
-	}
-	catch (std::out_of_range &)
-	{
-		LogError("Cannot find name of save type {0}", static_cast<int>(type));
-		return std::async(std::launch::deferred, []() -> void { return; });
-	}
-
-	return loadGame(createSavePath(saveName), state);
 }
 
 bool writeArchiveWithBackup(SerializationArchive *archive, const UString &path, bool pack)
@@ -352,6 +324,19 @@ bool SaveMetadata::deserializeManifest(SerializationArchive *archive, const UStr
 		this->type = SaveType::Manual;
 	}
 
+	if (auto modsNode = root->getNodeOpt("mods"))
+	{
+		for (auto entry = modsNode->getNodeOpt("entry"); entry;
+		     entry = entry->getNextSiblingOpt("entry"))
+		{
+			auto id = entry->getNodeOpt("id"), modName = entry->getNodeOpt("name");
+			if (id && modName)
+			{
+				this->mods.emplace_back(id->getValue(), modName->getValue());
+			}
+		}
+	}
+
 	this->file = saveFileName;
 	return true;
 }
@@ -382,6 +367,17 @@ bool SaveMetadata::serializeManifest(SerializationArchive *archive) const
 	{
 		auto typeNode = root->addNode("type");
 		typeNode->setValue(Strings::fromInteger(static_cast<unsigned>(this->type)));
+	}
+
+	auto modsNode = root->addNode("mods");
+	for (const auto &mod : enabledMods())
+	{
+		if (!mod.isBase() && mod.changesGame())
+		{
+			auto entry = modsNode->addNode("entry");
+			entry->addNode("id", mod.info.getID());
+			entry->addNode("name", mod.title());
+		}
 	}
 
 	return true;
@@ -417,4 +413,5 @@ const UString &SaveMetadata::getFile() const { return file; }
 const UString &SaveMetadata::getDifficulty() const { return difficulty; }
 const SaveType &SaveMetadata::getType() const { return type; }
 uint64_t SaveMetadata::getGameTicks() const { return gameTicks; }
+const std::vector<std::pair<UString, UString>> &SaveMetadata::getMods() const { return mods; }
 } // namespace OpenApoc

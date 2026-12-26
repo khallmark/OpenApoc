@@ -363,6 +363,10 @@ BattleTileView::BattleTileView(TileMap &map, Vec3<int> isoTileSize, Vec2<int> st
 	}
 
 	battlePlugin = BattlePlugin::load();
+	// Its city may well work
+	if (!battlePlugin && tilePlugin && tilePlugin->hasScene())
+		TilePlugin::reportFailure(
+		    nullptr, tr("Its files for battles are missing or do not fit this version."));
 	// A floor is 40 pixels high in the classic view and a tile 24 along each side.
 	sceneTile = {24, 24, 40};
 

@@ -10,6 +10,7 @@
 #include "framework/jukebox.h"
 #include "framework/logger_file.h"
 #include "framework/logger_sdldialog.h"
+#include "framework/mods.h"
 #include "framework/options.h"
 #include "framework/os/app_paths.h"
 #include "framework/os/display_size.h"
@@ -19,6 +20,7 @@
 #include "framework/sound_interface.h"
 #include "framework/stagestack.h"
 #include "library/sp.h"
+#include "library/strings_format.h"
 #include "library/xorshift.h"
 #include <SDL.h>
 #include <cstdio>
@@ -1924,40 +1926,47 @@ bool Framework::writeScreenshot(const UString &path)
 
 void Framework::setupModDataPaths()
 {
-	auto mods = split(Options::modList.get(), ":");
-	for (const auto &modString : mods)
+	if (!modDataPaths.empty())
 	{
-		LogInfo("Loading mod data \"{0}\"", modString);
-		auto modPath = Options::modPath.get() + "/" + modString;
-		auto _modInfo = ModInfo::getInfo(modPath);
-		if (!_modInfo)
+		for (const auto &path : modDataPaths)
 		{
-			LogError("Failed to load ModInfo for mod \"{0}\"", modString);
+			this->data->fs.removePath(path);
+		}
+		modDataPaths.clear();
+		this->data->reload();
+	}
+	clearTextOverrides();
+	const auto add = [this](const UString &path)
+	{
+		LogInfo("Appending mod data path \"{0}\"", path);
+		if (this->data->fs.addPath(path))
+		{
+			modDataPaths.push_back(path);
+			this->data->readAliases(path);
+		}
+		loadModText(path + "/text/strings.po");
+	};
+	const auto mods = enabledMods();
+	for (size_t i = 0; i < mods.size(); i++)
+	{
+		const auto &mod = mods[i];
+		for (const auto &problem : modProblems(mods, i))
+		{
+			reportProblem(format(tr("Mod \"{0}\": {1}"), mod.title(), problem));
+		}
+		if (!mod.error.empty())
+		{
 			continue;
 		}
-		const auto modInfo = *_modInfo;
-		auto modDataPath = modPath + "/" + modInfo.getDataPath();
-		LogInfo("Loaded modinfo for mod ID \"{0}\"", modInfo.getID());
-		if (modInfo.getDataPath() != "")
+		LogInfo("Loading data of mod ID \"{0}\"", mod.info.getID());
+		if (!mod.info.getDataPath().empty())
 		{
-			LogInfo("Appending data path \"{0}\"", modDataPath);
-			this->data->fs.addPath(modDataPath);
+			add(mod.path + "/" + mod.info.getDataPath());
 		}
-		LogInfo("Loading FW mod language");
-		auto _language = getModLanguageInfo(modInfo);
-		if (_language)
+		if (auto language = getModLanguageInfo(mod.info); language && !language->data.empty())
 		{
-			const auto language = *_language;
-			LogInfo("Loading mod language ID {0}", language.ID);
-			if (!language.data.empty())
-			{
-				const auto dataPath = modPath + "/" + language.data;
-				LogInfo("Appending mod language data path \"{0}\" from \"{1}\"", dataPath,
-				        language.data);
-				this->data->fs.addPath(dataPath);
-			}
+			add(mod.path + "/" + language->data);
 		}
-		LogInfo("Loading FW mod language");
 	}
 }
 

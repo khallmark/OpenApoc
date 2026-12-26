@@ -6,7 +6,7 @@
 #include "framework/configfile.h"
 #include "framework/framework.h"
 #include "framework/jukebox.h"
-#include "framework/modinfo.h"
+#include "framework/mods.h"
 #include "framework/options.h"
 #include "game/state/gamestate.h"
 #include "game/ui/general/loadingscreen.h"
@@ -14,6 +14,7 @@
 #include "game/ui/general/videoscreen.h"
 #include "game/ui/tileview/battleview.h"
 #include "game/ui/tileview/cityview.h"
+#include "library/strings_format.h"
 
 namespace OpenApoc
 {
@@ -67,7 +68,8 @@ void BootUp::update()
 				    // Do not initState() a half-deserialised state: it segfaulted on the first
 				    // missing reference, and a runner restarting from the same save hit the same
 				    // crash every time. Fall back to the main menu instead.
-				    LogError("Failed to load supplied game \"{0}\"", path);
+				    reportProblem(format(
+				        tr("The saved game \"{0}\" is damaged and cannot be loaded."), path));
 				    *failed = true;
 				    return;
 			    }

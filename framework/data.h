@@ -47,6 +47,11 @@ class Data
 	virtual void putFontStringCacheEntry(const UString &font_name, const UString &text,
 	                                     sp<PaletteImage> &img) = 0;
 
+	// Forget every cached file and alias, and read the aliases again
+	virtual void reload() = 0;
+	// Read the aliases of a directory that was just added to fs. They replace earlier ones.
+	virtual void readAliases(const UString &dir) = 0;
+
 	virtual bool writeImage(UString systemPath, sp<Image> image, sp<Palette> palette = nullptr) = 0;
 };
 

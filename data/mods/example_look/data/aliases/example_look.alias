@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Whenever the game asks for the id, it gets the file named here. -->
+<openapoc>
+	<alias type="image" id="xcom3/ufodata/titles.pcx">example_look/menu.png</alias>
+	<alias type="sample" id="RAWSOUND:xcom3/rawsound/strategc/intrface/button1.raw:22050">WAV:example_look/click.wav</alias>
+</openapoc>

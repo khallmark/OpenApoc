@@ -7,13 +7,16 @@
 #include "framework/event.h"
 #include "framework/framework.h"
 #include "framework/keycodes.h"
+#include "framework/mods.h"
 #include "framework/renderer.h"
 #include "game/state/gamestate.h"
 #include "game/ui/general/loadingscreen.h"
+#include "game/ui/general/mainmenu.h"
 #include "game/ui/general/messagebox.h"
 #include "game/ui/tileview/battleview.h"
 #include "game/ui/tileview/cityview.h"
 #include "library/sp.h"
+#include <algorithm>
 #include <iomanip>
 #include <sstream>
 
@@ -220,66 +223,66 @@ void SaveMenu::beginEditing(sp<TextEdit> textEdit, sp<TextEdit> activeTextEdit)
 	}
 }
 
-void SaveMenu::loadWithWarning(sp<Control> parent)
+void SaveMenu::loadSlot(const SaveMetadata &slot)
 {
-	if (parent->Name == existingSaveItemId)
-	{
-		sp<SaveMetadata> slot = parent->getData<SaveMetadata>();
-		if (slot != nullptr)
-		{
-			std::function<void()> onSuccess = std::function<void()>(
-			    [this, slot]
-			    {
-				    auto state = mksp<GameState>();
-				    auto task = saveManager.loadGame(*slot, state);
-				    fw().stageQueueCommand(
-				        {StageCmd::Command::REPLACEALL,
-				         mksp<LoadingScreen>(nullptr, std::move(task),
-				                             [state]() -> sp<Stage>
-				                             {
-					                             if (state->current_battle)
-					                             {
-						                             return mksp<BattleView>(state);
-					                             }
-					                             else
-					                             {
-						                             return mksp<CityView>(state);
-					                             }
-				                             })});
-			    });
-			sp<MessageBox> messageBox = mksp<MessageBox>(
-			    MessageBox("Load game", "Unsaved progress will be lost. Continue?",
-			               MessageBox::ButtonOptions::YesNo, std::move(onSuccess), nullptr));
-
-			fw().stageQueueCommand({StageCmd::Command::PUSH, messageBox});
-		}
-	}
+	auto state = mksp<GameState>();
+	auto failed = mksp<bool>(false);
+	auto task = saveManager.loadGame(slot, state, failed);
+	fw().stageQueueCommand(
+	    {StageCmd::Command::REPLACEALL, mksp<LoadingScreen>(nullptr, std::move(task),
+	                                                        [state, failed]() -> sp<Stage>
+	                                                        {
+		                                                        if (*failed)
+		                                                        {
+			                                                        return mksp<MainMenu>();
+		                                                        }
+		                                                        if (state->current_battle)
+		                                                        {
+			                                                        return mksp<BattleView>(state);
+		                                                        }
+		                                                        return mksp<CityView>(state);
+	                                                        })});
 }
 
 void SaveMenu::tryToLoadGame(sp<Control> slotControl)
 {
-	if (slotControl->Name == existingSaveItemId)
+	auto slot =
+	    slotControl->Name == existingSaveItemId ? slotControl->getData<SaveMetadata>() : nullptr;
+	if (!slot)
 	{
-		sp<SaveMetadata> slot = slotControl->getData<SaveMetadata>();
-		if (slot != nullptr)
+		return;
+	}
+	const auto enabled = enabledMods();
+	UString missing;
+	for (const auto &[id, name] : slot->getMods())
+	{
+		if (std::none_of(enabled.begin(), enabled.end(), [id = id](const Mod &mod)
+		                 { return mod.error.empty() && mod.info.getID() == id; }))
 		{
-			auto state = mksp<GameState>();
-			auto task = saveManager.loadGame(*slot, state);
-			fw().stageQueueCommand({StageCmd::Command::REPLACEALL,
-			                        mksp<LoadingScreen>(nullptr, std::move(task),
-			                                            [state]() -> sp<Stage>
-			                                            {
-				                                            if (state->current_battle)
-				                                            {
-					                                            return mksp<BattleView>(state);
-				                                            }
-				                                            else
-				                                            {
-					                                            return mksp<CityView>(state);
-				                                            }
-			                                            })});
+			missing += (missing.empty() ? "" : ", ") + name;
 		}
 	}
+	UString question;
+	if (!missing.empty())
+	{
+		question = format(tr("This game was saved with mods that are off or missing: {0}. Pictures "
+		                     "and sounds may be missing too."),
+		                  missing) +
+		           " ";
+	}
+	if (currentAction != SaveMenuAction::LoadNewGame)
+	{
+		question += tr("Unsaved progress will be lost.") + " ";
+	}
+	if (question.empty())
+	{
+		loadSlot(*slot);
+		return;
+	}
+	fw().stageQueueCommand(
+	    {StageCmd::Command::PUSH,
+	     mksp<MessageBox>(tr("Load game"), question + tr("Continue?"),
+	                      MessageBox::ButtonOptions::YesNo, [this, slot] { loadSlot(*slot); })});
 }
 
 void SaveMenu::tryToSaveGame(const UString &saveName, const sp<Control> parent)
@@ -406,7 +409,7 @@ void SaveMenu::eventOccurred(Event *e)
 							slotControl = e->forms().RaisedBy->getParent();
 							if (slotControl)
 							{
-								loadWithWarning(slotControl);
+								tryToLoadGame(slotControl);
 							}
 							break;
 						case SaveMenuAction::Save:

@@ -82,6 +82,7 @@ set (GAMEUI_SOURCE_FILES
 	general/cheatoptions.cpp
 	general/loadingscreen.cpp
 	general/mainmenu.cpp
+	general/modsscreen.cpp
 	general/messagebox.cpp
 	general/optionsmenu.cpp
 	general/savemenu.cpp
@@ -161,6 +162,7 @@ set (GAMEUI_HEADER_FILES
 	general/cheatoptions.h
 	general/loadingscreen.h
 	general/mainmenu.h
+	general/modsscreen.h
 	general/messagebox.h
 	general/optionsmenu.h
 	general/savemenu.h

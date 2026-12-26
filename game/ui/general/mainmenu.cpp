@@ -11,6 +11,7 @@
 #include "game/ui/debugtools/debugmenu.h"
 #include "game/ui/general/difficultymenu.h"
 #include "game/ui/general/loadingscreen.h"
+#include "game/ui/general/modsscreen.h"
 #include "game/ui/general/savemenu.h"
 #include "game/ui/skirmish/skirmish.h"
 #include "game/ui/tileview/cityview.h"
@@ -83,6 +84,11 @@ void MainMenu::eventOccurred(Event *e)
 		*	fw().stageQueueCommand({StageCmd::Command::PUSH, mksp<OptionsMenu>()});
 		*	return;
 		} */
+		if (e->forms().RaisedBy->Name == "BUTTON_MODS")
+		{
+			fw().stageQueueCommand({StageCmd::Command::PUSH, mksp<ModsScreen>()});
+			return;
+		}
 		if (e->forms().RaisedBy->Name == "BUTTON_CREDITS")
 		{
 			fw().stageQueueCommand({StageCmd::Command::PUSH, mksp<CreditsMenu>()});

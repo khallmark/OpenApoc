@@ -1,4 +1,5 @@
 #include "framework/filesystem.h"
+#include "framework/options.h"
 #include "framework/os/app_paths.h"
 #include "test_helpers.h"
 #include <algorithm>
@@ -31,6 +32,24 @@ static bool testResolveModPath()
 	// The plain relative case must keep behaving exactly as it did.
 	TEST_REQUIRE(resolveModPath(kDefaultDataPath, kDefaultModPath).find("mods") != UString::npos,
 	             "relative default still resolves");
+	return true;
+}
+
+static bool testDeadModPath()
+{
+	// settings.conf still names the folder from before the game was moved
+	const fs::path tmp = fs::temp_directory_path() / "openapoc-moved-test";
+	fs::remove_all(tmp);
+	fs::create_directories(tmp / "data/mods");
+	fs::create_directories(tmp / "mine");
+	Options::dataPathOption.set((tmp / "data").string());
+	Options::modPath.set((tmp / "gone/data/mods").string());
+	applyDataRelativeModPath();
+	TEST_CHECK(fs::path(Options::modPath.get()) == tmp / "data/mods", "falls back to the data");
+	Options::modPath.set((tmp / "mine").string());
+	applyDataRelativeModPath();
+	TEST_CHECK(fs::path(Options::modPath.get()) == tmp / "mine", "a folder that exists stays");
+	fs::remove_all(tmp);
 	return true;
 }
 
@@ -121,6 +140,7 @@ int main(int argc, char **argv)
 	return TestHelpers::runTestSuite({
 	    {"relative defaults", testRelativeDefaults},
 	    {"resolve mod path", testResolveModPath},
+	    {"dead mod path", testDeadModPath},
 	    {"data path valid", testDataPathLooksValid},
 	    {"join dir", testJoinDir},
 	    {"bundle path detect", testBundlePathDetect},

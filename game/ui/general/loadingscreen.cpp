@@ -10,6 +10,7 @@
 #include "framework/renderer.h"
 #include "game/state/gameevent.h"
 #include "game/state/gamestate.h"
+#include "game/ui/general/messagebox.h"
 #include "game/ui/tileview/battleview.h"
 #include <algorithm>
 
@@ -92,6 +93,7 @@ void LoadingScreen::update()
 		case std::future_status::ready:
 		{
 			fw().stageQueueCommand({StageCmd::Command::REPLACE, nextScreenFn()});
+			showProblems();
 			return;
 		}
 		default:

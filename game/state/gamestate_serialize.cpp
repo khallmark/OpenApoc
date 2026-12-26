@@ -1,5 +1,6 @@
 #include "game/state/gamestate_serialize.h"
 #include "framework/data.h"
+#include "framework/filesystem.h"
 #include "framework/framework.h"
 #include "framework/image.h"
 #include "framework/serialization/serialize.h"
@@ -12,6 +13,17 @@
 
 namespace OpenApoc
 {
+
+thread_local ModCheck *modCheck = nullptr;
+
+// Report a file that a mod names and that does not load
+static void checkFile(SerializationNode *node, bool loaded)
+{
+	if (modCheck && !loaded && !node->getValue().empty())
+	{
+		modCheck->problems.push_back(format(tr("{0} cannot be loaded."), node->getValue()));
+	}
+}
 
 void serializeIn(const GameState *, SerializationNode *node, UString &str)
 {
@@ -67,6 +79,7 @@ void serializeIn(const GameState *, SerializationNode *node, sp<LazyImage> &ptr)
 	if (!node)
 		return;
 	ptr = std::static_pointer_cast<LazyImage>(fw().data->loadImage(node->getValue(), true));
+	checkFile(node, !modCheck || fw().data->loadImage(node->getValue()));
 }
 
 void serializeIn(const GameState *, SerializationNode *node, sp<Image> &ptr)
@@ -74,6 +87,7 @@ void serializeIn(const GameState *, SerializationNode *node, sp<Image> &ptr)
 	if (!node)
 		return;
 	ptr = fw().data->loadImage(node->getValue());
+	checkFile(node, !!ptr);
 }
 
 // std::vector<bool> is special
@@ -140,6 +154,7 @@ void serializeIn(const GameState *, SerializationNode *node, sp<Sample> &ptr)
 	if (!node)
 		return;
 	ptr = fw().data->loadSample(node->getValue());
+	checkFile(node, !!ptr);
 }
 
 void serializeIn(const GameState *state, SerializationNode *node, VoxelMap &map)
@@ -503,11 +518,40 @@ bool GameState::loadGame(const UString &path)
 	auto archive = SerializationArchive::readArchive(path);
 	if (!archive)
 	{
+		if (modCheck)
+		{
+			modCheck->problems.push_back(
+			    format(tr("{0} cannot be read."), fs::path(path).filename().string()));
+			return false;
+		}
 		LogError("Failed to read \"{0}\"", path);
 		return false;
 	}
 
-	return deserialize(archive.get());
+	const bool loaded = deserialize(archive.get());
+	if (modCheck)
+	{
+		auto &problems = modCheck->problems;
+		problems.insert(problems.end(), archive->problems.begin(), archive->problems.end());
+		if (!archive->documents.count("gamestate.xml"))
+		{
+			problems.push_back(
+			    format(tr("{0} holds no gamestate.xml."), fs::path(path).filename().string()));
+			return false;
+		}
+		// A misspelt file name would otherwise do nothing and say nothing
+		std::error_code error;
+		for (fs::recursive_directory_iterator it(path, error), end; !error && it != end;
+		     it.increment(error))
+		{
+			const UString name = fs::relative(it->path(), path, error).generic_string();
+			if (it->path().extension() == ".xml" && !archive->documents.count(name))
+			{
+				problems.push_back(format(tr("The game does not read {0}."), name));
+			}
+		}
+	}
+	return loaded;
 }
 
 bool GameState::serialize(SerializationArchive *archive) const
@@ -558,6 +602,11 @@ static bool deserializeRoot(SerializationArchive *archive, const char *name, con
 	}
 	catch (SerializationException &e)
 	{
+		if (modCheck)
+		{
+			modCheck->problems.push_back(e.what());
+			return false;
+		}
 		LogError("Serialization failed: \"{0}\"", e.what());
 		return false;
 	}

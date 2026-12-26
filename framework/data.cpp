@@ -74,7 +74,6 @@ class DataImpl final : public Data
 	std::map<UString, std::unique_ptr<SampleLoaderFactory>> registeredSampleLoaders;
 	std::map<UString, std::unique_ptr<MusicLoaderFactory>> registeredMusicLoaders;
 
-	void readAliases();
 	void readAliasFile(const UString &path);
 
   public:
@@ -100,6 +99,9 @@ class DataImpl final : public Data
 	                                         const UString &text) override;
 	void putFontStringCacheEntry(const UString &font_name, const UString &text,
 	                             sp<PaletteImage> &img) override;
+
+	void reload() override;
+	void readAliases(const UString &dir = "") override;
 
 	bool writeImage(UString systemPath, sp<Image> image, sp<Palette> palette = nullptr) override;
 };
@@ -973,11 +975,55 @@ void DataImpl::addVoxelSliceAlias(const UString &name, const UString &value)
 	this->voxelAliases[name] = value;
 }
 
-void DataImpl::readAliases()
+void DataImpl::reload()
+{
+	{
+		std::lock_guard<std::recursive_mutex> l(this->imageCacheLock);
+		imageCache.clear();
+		imageCacheLazy.clear();
+		imageAliases.clear();
+	}
+	{
+		std::lock_guard<std::recursive_mutex> l(this->imageSetCacheLock);
+		imageSetCache.clear();
+		imageSetAliases.clear();
+	}
+	{
+		std::lock_guard<std::recursive_mutex> l(this->sampleCacheLock);
+		sampleCache.clear();
+		sampleAliases.clear();
+	}
+	{
+		std::lock_guard<std::recursive_mutex> l(this->musicCacheLock);
+		musicCache.clear();
+		musicAliases.clear();
+	}
+	{
+		std::lock_guard<std::recursive_mutex> l(this->voxelCacheLock);
+		LOFVoxelCache.clear();
+		voxelAliases.clear();
+	}
+	{
+		std::lock_guard<std::recursive_mutex> l(this->paletteCacheLock);
+		paletteCache.clear();
+		paletteAliases.clear();
+	}
+	{
+		std::lock_guard<std::recursive_mutex> l(this->fontStringCacheLock);
+		fontStringCache.clear();
+	}
+	this->readAliases();
+}
+
+void DataImpl::readAliases(const UString &dir)
 {
 	auto aliasFiles = this->fs.enumerateDirectoryRecursive("aliases", ".alias");
 	for (auto &path : aliasFiles)
 	{
+		if (!dir.empty() && this->fs.resolvePath(path) != dir + "/" + path)
+		{
+			continue;
+		}
 		this->readAliasFile(path);
 	}
 }

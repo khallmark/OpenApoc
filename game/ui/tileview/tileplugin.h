@@ -94,6 +94,13 @@ class TilePlugin
 	// Open the trusted module the player chose and set path to its mod folder, or return null.
 	// The caller unloads it.
 	static void *open(UString &path);
+	// Whether the mod in this folder draws the game in its own way
+	static bool provides(const UString &path);
+	// The player's choice, or empty for the Classic view. It is never up to a mod.
+	static UString chosen();
+	static void choose(const UString &folder);
+	// Tell the player, once, why the chosen module does not run
+	static void reportFailure(void *library, UString reason = "");
 	static up<TilePlugin> load();
 	~TilePlugin();
 	bool city(const GameState &state, Vec2<int> size, Vec2<int> origin, const Palette &palette);

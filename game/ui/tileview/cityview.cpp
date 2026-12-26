@@ -2970,6 +2970,7 @@ void CityView::update()
 	}
 
 	CityTileView::update();
+	showProblems();
 
 	// Update debug menu
 	if (!config().getBool("OpenApoc.NewFeature.DebugCommandsVisible"))

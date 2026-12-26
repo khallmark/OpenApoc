@@ -1,0 +1,29 @@
+# msgid is the game's own text, letter for letter. msgstr replaces it.
+# data/languages/openapoc.pot lists the texts. Keep {0} and the like where they are.
+
+msgid "OK"
+msgstr "Aye!"
+
+msgid "Yes"
+msgstr "Aye"
+
+msgid "No"
+msgstr "Nay"
+
+msgid "Load game"
+msgstr "Old voyages"
+
+msgid "Unsaved progress will be lost."
+msgstr "Yer unsaved booty will sink."
+
+msgid "Continue?"
+msgstr "Sail on?"
+
+msgid "The game itself. It is always on and loads first."
+msgstr "The ship herself. She always sails first."
+
+msgid "Welcome to X-COM Apocalypse"
+msgstr "Ahoy, X-COM Apocalypse"
+
+msgid "UFO spotted"
+msgstr "Enemy sails on the horizon"

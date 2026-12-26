@@ -33,6 +33,7 @@
 #include "game/state/gamestate.h"
 #include "game/state/gametime.h"
 #include "game/state/message.h"
+#include "game/state/modcheck.h"
 #include "game/state/rules/aequipmenttype.h"
 #include "game/state/rules/battle/battlecommonimagelist.h"
 #include "game/state/rules/battle/battlecommonsamplelist.h"
@@ -212,6 +213,10 @@ void serializeIn(const GameState *state, SerializationNode *node, StateRef<T> &r
 	if (!node)
 		return;
 	ref = StateRef<T>{state, node->getValue()};
+	if (modCheck && !ref.id.empty())
+	{
+		modCheck->references[ref.id] = T::getPrefix();
+	}
 }
 
 template <typename T> void serializeIn(const GameState *state, SerializationNode *node, up<T> &ptr)

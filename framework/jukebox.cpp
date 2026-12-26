@@ -114,6 +114,8 @@ class JukeBoxImpl : public JukeBox
 	{
 		this->list = PlayList::None;
 		fw.soundBackend->stopMusic();
+		// The tracks keep their files open
+		this->trackList.clear();
 	}
 
 	void loadPlaylists() override
@@ -156,6 +158,7 @@ class JukeBoxImpl : public JukeBox
 				continue;
 			}
 
+			this->playlists[playlist].clear();
 			for (auto child = node.first_child(); child; child = child.next_sibling())
 			{
 				UString nodename = child.name();

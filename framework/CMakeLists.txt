@@ -28,6 +28,7 @@ set (FRAMEWORK_SOURCE_FILES
 	logger_file.cpp
 	options.cpp
 	modinfo.cpp
+	mods.cpp
 	os/app_paths.cpp
 	os/display_size.cpp)
 
@@ -63,6 +64,7 @@ set (FRAMEWORK_HEADER_FILES
 	video.h
 	options.h
 	modinfo.h
+	mods.h
 	os/app_paths.h
 	os/display_size.h
 	os/file_picker.h)

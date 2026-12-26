@@ -2,6 +2,7 @@
 
 #include "library/sp.h"
 #include "library/strings.h"
+#include <set>
 #include <stdexcept>
 #include <vector>
 
@@ -69,6 +70,10 @@ class SerializationArchive
   public:
 	static up<SerializationArchive> createArchive();
 	static up<SerializationArchive> readArchive(const UString &path);
+
+	// The documents that were asked for and found, and what was wrong with them
+	std::set<UString> documents;
+	std::vector<UString> problems;
 
 	virtual SerializationNode *newRoot(const UString &prefix, const char *name) = 0;
 	virtual SerializationNode *getRoot(const UString &prefix, const char *name) = 0;

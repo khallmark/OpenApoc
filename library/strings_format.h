@@ -12,5 +12,8 @@ template <typename... Args> static UString format(fmt::format_string<Args...> fm
 }
 
 UString tr(const UString &str, const UString domain = "openapoc");
+// Make tr() return this text instead, in every language. Only while nothing else runs.
+void setTextOverride(const UString &str, const UString &text);
+void clearTextOverrides();
 
 } // namespace OpenApoc

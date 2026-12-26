@@ -332,7 +332,15 @@ void applyDataRelativeModPath()
 	// routinely carries a persisted "ModPath=./data/mods", which is the default written back
 	// out, not a choice the user made. Treating that as an override is what left the mod path
 	// pinned to the working directory while Data pointed somewhere else entirely.
-	const UString resolved = resolveModPath(Options::dataPathOption.get(), Options::modPath.get());
+	UString resolved = resolveModPath(Options::dataPathOption.get(), Options::modPath.get());
+	// The folder can be gone, as after the game was moved. Without it not even the base game loads.
+	std::error_code error;
+	const UString shipped = joinDir(Options::dataPathOption.get(), "mods");
+	if (!fs::is_directory(resolved, error) && fs::is_directory(shipped, error))
+	{
+		LogWarning("Mod path \"{0}\" is missing; falling back to \"{1}\"", resolved, shipped);
+		resolved = shipped;
+	}
 	if (resolved != Options::modPath.get())
 	{
 		LogInfo("Mod path follows data path: \"{0}\"", resolved);

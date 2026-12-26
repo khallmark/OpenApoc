@@ -2018,6 +2018,7 @@ void BattleView::update()
 
 	// Parent update
 	BattleTileView::update();
+	showProblems();
 
 	if (sceneCount.outdated && !toldOutdated)
 	{

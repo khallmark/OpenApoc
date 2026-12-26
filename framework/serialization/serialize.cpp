@@ -7,6 +7,7 @@
 #include "library/sp.h"
 #include "library/strings.h"
 #include "library/strings_format.h"
+#include <algorithm>
 #include <deque>
 #include <map>
 #if __has_include(<memory_resource>)
@@ -225,6 +226,7 @@ SerializationNode *XMLSerializationArchive::getRoot(const UString &prefix, const
 		{
 			return nullptr;
 		}
+		documents.insert(path);
 		it = this->docRoots.try_emplace(path).first;
 		// Preserve stray text outside the root so the sibling check below can reject it.
 		auto parse_result = it->second.load_buffer(content.data(), content.size(),
@@ -235,6 +237,10 @@ SerializationNode *XMLSerializationArchive::getRoot(const UString &prefix, const
 			this->docRoots.erase(it);
 			LogInfo("Failed to parse \"{0}\" : \"{1}\" at \"{2}\"", path,
 			        parse_result.description(), (unsigned long long)parse_result.offset);
+			const auto line =
+			    1 + std::count(content.begin(), content.begin() + parse_result.offset, '\n');
+			problems.push_back(
+			    format("{0}, line {1}: {2}", path, line, parse_result.description()));
 			return nullptr;
 		}
 		LogInfo("Parsed \"{0}\"", path);
@@ -244,6 +250,7 @@ SerializationNode *XMLSerializationArchive::getRoot(const UString &prefix, const
 	if (!root || root.previous_sibling() || root.next_sibling())
 	{
 		LogWarning("Expected a single root named \"{0}\" in \"{1}\"", name, path);
+		problems.push_back(format("{0} must hold one <{1}>", path, name));
 		return nullptr;
 	}
 	const UString *newPrefix = &this->prefixes.emplace_back(prefix + name + "/");

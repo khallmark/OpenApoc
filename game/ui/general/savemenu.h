@@ -33,7 +33,7 @@ class SaveMenu : public Stage
 	void clearTextEdit(sp<TextEdit> textEdit);
 	void beginEditing(sp<TextEdit> textEdit, sp<TextEdit> activeTextEdit);
 
-	void loadWithWarning(sp<Control> parent);
+	void loadSlot(const SaveMetadata &slot);
 	// these functions will display prompt to execute action
 	void tryToLoadGame(sp<Control> slotControl);
 	void tryToSaveGame(const UString &textEdit, const sp<Control> parent);

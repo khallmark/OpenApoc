@@ -7,10 +7,12 @@
 #include "framework/font.h"
 #include "framework/framework.h"
 #include "framework/keycodes.h"
+#include "framework/mods.h"
 #include "framework/options.h"
 #include "framework/renderer.h"
 #include "framework/uianimation.h"
 #include "library/strings_format.h"
+#include <algorithm>
 
 namespace OpenApoc
 {
@@ -226,5 +228,27 @@ void MessageBox::render()
 }
 
 bool MessageBox::isTransition() { return false; }
+
+void showProblems()
+{
+	const auto problems = takeProblems();
+	if (problems.empty())
+	{
+		return;
+	}
+	constexpr size_t most = 4;
+	UString text;
+	for (size_t i = 0; i < std::min(most, problems.size()); i++)
+	{
+		text += (i ? "\n \n" : "") + problems[i];
+	}
+	if (problems.size() > most)
+	{
+		text += "\n \n" + format(tr("And {0} more. All are in log.txt."), problems.size() - most);
+	}
+	fw().stageQueueCommand(
+	    {StageCmd::Command::PUSH,
+	     mksp<MessageBox>(tr("Please note"), text, MessageBox::ButtonOptions::Ok)});
+}
 
 }; // namespace OpenApoc

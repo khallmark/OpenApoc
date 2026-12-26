@@ -33,6 +33,7 @@ class SaveMetadata
 	time_t creationDate;
 	SaveType type;
 	uint64_t gameTicks;
+	std::vector<std::pair<UString, UString>> mods;
 
   public:
 	SaveMetadata();
@@ -62,6 +63,9 @@ class SaveMetadata
 	const SaveType &getType() const;
 
 	uint64_t getGameTicks() const;
+
+	/* ID and name of the mods that were on. Empty for saves from before this was recorded */
+	const std::vector<std::pair<UString, UString>> &getMods() const;
 };
 
 /* high level api for managing saved games */
@@ -78,13 +82,9 @@ class SaveManager
 	SaveManager();
 
 	/* load game with given metadata */
-	std::shared_future<void> loadGame(const SaveMetadata &metadata, sp<GameState> state) const;
-
-	/* from given file */
-	std::shared_future<void> loadGame(const UString &savePath, sp<GameState> state) const;
-
-	/* load from predefined save type, eg Quicksave */
-	std::shared_future<void> loadSpecialSave(const SaveType type, sp<GameState> state) const;
+	/* sets failed, and reports the problem to the player, if that is not possible */
+	std::shared_future<void> loadGame(const SaveMetadata &metadata, sp<GameState> state,
+	                                  sp<bool> failed) const;
 
 	// create new save file with given name
 	// WARNING! Name MUST NOT contain invalid filename characters!

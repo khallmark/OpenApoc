@@ -1,0 +1,9 @@
+<?xml version="1.0"?>
+<openapoc_modinfo>
+	<name>Example: pirate talk</name>
+	<author>OpenApoc team</author>
+	<version>1</version>
+	<description>Changes text. Some messages of the game are in pirate talk.</description>
+	<id>org.openapoc.example_text</id>
+	<datapath>data</datapath>
+</openapoc_modinfo>

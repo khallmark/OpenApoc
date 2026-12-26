@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<openapoc>
+	<form id="FORM_MODS">
+		<style minwidth="640" minheight="480">
+			<position x="centre" y="centre"/>
+			<size width="640" height="480"/>
+			<backcolour r="24" g="28" b="40"/>
+			<label text="MODS">
+				<backcolour r="160" g="164" b="176"/>
+				<position x="0" y="0"/>
+				<size width="640" height="32"/>
+				<alignment horizontal="centre" vertical="centre"/>
+				<font>bigfont</font>
+			</label>
+			<label text="Load order: a later mod wins">
+				<position x="20" y="48"/>
+				<size width="270" height="16"/>
+				<alignment horizontal="left" vertical="top"/>
+				<font>smalfont</font>
+			</label>
+			<scroll id="MOD_SCROLL">
+				<position x="296" y="70"/>
+				<size width="16" height="330"/>
+			</scroll>
+			<listbox id="MOD_LIST" scrollbarid="MOD_SCROLL">
+				<position x="20" y="70"/>
+				<size width="270" height="330"/>
+				<item size="24" spacing="4"/>
+				<hovercolour r="0" g="0" b="0" a="0"/>
+				<selcolour r="230" g="200" b="80" a="255"/>
+			</listbox>
+			<control id="MOD_ROW" visible="N">
+				<size width="270" height="24"/>
+				<backcolour r="48" g="56" b="80"/>
+				<label id="MOD_NAME">
+					<position x="36" y="0"/>
+					<size width="230" height="24"/>
+					<alignment horizontal="left" vertical="centre"/>
+					<font>smalfont</font>
+				</label>
+				<checkbox id="MOD_ON">
+					<position x="6" y="4"/>
+					<size width="16" height="16"/>
+					<image>BUTTON_CHECKBOX_FALSE</image>
+					<imagechecked>BUTTON_CHECKBOX_TRUE</imagechecked>
+				</checkbox>
+			</control>
+			<label id="TEXT_NAME" text="">
+				<position x="330" y="70"/>
+				<size width="290" height="16"/>
+				<alignment horizontal="left" vertical="top"/>
+				<font>smalfont</font>
+			</label>
+			<label id="TEXT_ABOUT" text="">
+				<position x="330" y="90"/>
+				<size width="290" height="16"/>
+				<alignment horizontal="left" vertical="top"/>
+				<font>smalfont</font>
+			</label>
+			<label id="TEXT_DESCRIPTION" text="">
+				<position x="330" y="120"/>
+				<size width="290" height="120"/>
+				<alignment horizontal="left" vertical="top"/>
+				<font>smalfont</font>
+			</label>
+			<label id="TEXT_NOTES" text="">
+				<position x="330" y="245"/>
+				<size width="290" height="110"/>
+				<alignment horizontal="left" vertical="top"/>
+				<font>smalfont</font>
+			</label>
+			<textbutton id="BUTTON_EARLIER" text="Load earlier">
+				<position x="330" y="372"/>
+				<size width="140" height="28"/>
+				<font>smalfont</font>
+			</textbutton>
+			<textbutton id="BUTTON_LATER" text="Load later">
+				<position x="480" y="372"/>
+				<size width="140" height="28"/>
+				<font>smalfont</font>
+			</textbutton>
+			<textbutton id="BUTTON_FOLDER" text="Open mods folder">
+				<position x="20" y="432"/>
+				<size width="180" height="28"/>
+				<font>smalfont</font>
+			</textbutton>
+			<textbutton id="BUTTON_CANCEL" text="Cancel">
+				<position x="330" y="432"/>
+				<size width="140" height="28"/>
+				<font>smalfont</font>
+			</textbutton>
+			<textbutton id="BUTTON_ACCEPT" text="OK">
+				<position x="480" y="432"/>
+				<size width="140" height="28"/>
+				<font>smalfont</font>
+			</textbutton>
+		</style>
+	</form>
+</openapoc>

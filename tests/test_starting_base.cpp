@@ -220,7 +220,9 @@ void checkSave(const sp<GameState> &state)
 	auto metadata = saves.getSaveGameIfExists(name);
 	check(metadata.has_value(), "Custom campaign save is absent");
 	auto restored = mksp<GameState>();
-	saves.loadGame(*metadata, restored).get();
+	auto failed = mksp<bool>(false);
+	saves.loadGame(*metadata, restored, failed).get();
+	check(!*failed, "The save must load");
 	check(restored->current_base &&
 	          state->current_base->building.id == restored->current_base->building.id,
 	      "Restored campaign has the wrong starting site");

@@ -61,10 +61,10 @@ class ModInfo
 	void setID(const UString &newID) { ID = newID; }
 	// A list of IDs this mod depends on
 	const std::list<UString> &requirements() const { return _requirements; }
-	std::list<UString> requirements() { return _requirements; }
+	std::list<UString> &requirements() { return _requirements; }
 	// A list of IDs this mod is known to not work with
 	const std::list<UString> &conflicts() const { return _conflicts; }
-	std::list<UString> conflicts() { return _conflicts; }
+	std::list<UString> &conflicts() { return _conflicts; }
 
 	// A path (relative to this mod's directory) to load a GameState from
 	const UString &getStatePath() const { return statePath; }

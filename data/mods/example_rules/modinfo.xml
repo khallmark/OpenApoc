@@ -1,0 +1,12 @@
+<?xml version="1.0"?>
+<openapoc_modinfo>
+	<name>Example: tougher Phoenix</name>
+	<author>OpenApoc team</author>
+	<version>1</version>
+	<description>Changes rules. The Phoenix Hovercar is called Phoenix Mark II, takes twice the damage and carries two more agents.</description>
+	<id>org.openapoc.example_rules</id>
+	<statepath>rules</statepath>
+	<requires>
+		<entry>org.openapoc.base</entry>
+	</requires>
+</openapoc_modinfo>

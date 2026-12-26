@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Name only what changes. Everything else keeps its value. -->
+<vehicle_types>
+	<entry>
+		<key>VEHICLETYPE_PHOENIX_HOVERCAR</key>
+		<value>
+			<name>Phoenix Mark II</name>
+			<health>140</health>
+			<passengers>6</passengers>
+		</value>
+	</entry>
+</vehicle_types>

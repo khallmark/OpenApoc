@@ -87,8 +87,9 @@ macOS has no EGL, so an Apple silicon Mac needs ANGLE, which draws over Metal. R
 folder needs `-DANGLE_DIR`. Only the modules link ANGLE. The game builds and runs
 without it, and a module that cannot find it leaves the view Classic.
 
-Copy `build/mods/live3d` beside `base/` under `Game.ModPath` and launch with
-`--Game.Mods=base:live3d --Game.TileRenderer=live3d`. Q and E turn the view, R
+Copy `build/mods/live3d` beside `base/` under `Game.ModPath`, or into the folder that
+**Mods > Open mods folder** shows, and tick **3D view** in the Mods screen. A launch with
+`--Game.Mods=base:live3d --Game.TileRenderer=live3d` does the same. Q and E turn the view, R
 and F tilt it, the wheel zooms, T restores the classic angle and G switches to
 Classic and back. L switches between the web viewer's dynamic light and its plain
 daylight. The sky starts clear, and K steps through rain, storm and clear again. Craft and

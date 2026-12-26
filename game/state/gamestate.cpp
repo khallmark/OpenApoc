@@ -2,7 +2,7 @@
 #include "framework/configfile.h"
 #include "framework/data.h"
 #include "framework/framework.h"
-#include "framework/modinfo.h"
+#include "framework/mods.h"
 #include "framework/options.h"
 #include "game/state/battle/battle.h"
 #include "game/state/city/base.h"
@@ -18,6 +18,7 @@
 #include "game/state/gamestateintrospect.h"
 #include "game/state/gametime.h"
 #include "game/state/message.h"
+#include "game/state/modcheck.h"
 #include "game/state/rules/aequipmenttype.h"
 #include "game/state/rules/battle/battlecommonsamplelist.h"
 #include "game/state/rules/battle/battlemap.h"
@@ -2664,61 +2665,86 @@ void GameScore::reset()
 	alienBuildingsDestroyed = 0;
 }
 
+// The IDs of everything that a mod can refer to
+static std::set<UString> knownObjects(const GameState &state)
+{
+	std::set<UString> known;
+	const auto add = [&known](const auto &...maps)
+	{
+		const auto addMap = [&known](const auto &map)
+		{
+			for (const auto &entry : map)
+			{
+				known.insert(entry.first);
+			}
+		};
+		(addMap(maps), ...);
+	};
+	add(state.vehicle_types, state.organisations, state.facility_types, state.doodad_types,
+	    state.vehicle_equipment, state.vehicle_ammo, state.base_layouts, state.ufo_growth_lists,
+	    state.ufo_mission_preference, state.ufo_incursions, state.player_bases, state.buildings,
+	    state.cities, state.scenery_tile_types, state.vehicles, state.ufopaedia,
+	    state.ufopaedia_entries, state.battle_maps, state.hazard_types, state.damage_modifiers,
+	    state.damage_types, state.agent_equipment, state.equipment_sets, state.building_functions,
+	    state.battle_unit_image_packs, state.battle_unit_animation_packs, state.battleMapTiles,
+	    state.agent_types, state.agent_body_types, state.agent_equipment_layouts, state.agents,
+	    state.research.topics, state.research.labs);
+	return known;
+}
+
 void GameState::loadMods()
 {
-	auto mods = split(Options::modList.get(), ":");
-	for (const auto &modString : mods)
+	const auto report = [](const Mod &mod, const UString &problem)
+	{ reportProblem(format(tr("Mod \"{0}\": {1}"), mod.title(), problem)); };
+
+	std::vector<std::pair<Mod, ModCheck>> checks;
+	for (const auto &mod : enabledMods())
 	{
-		LogInfo("loading mod \"{0}\"", modString);
-		auto modPath = Options::modPath.get() + "/" + modString;
-		auto _modInfo = ModInfo::getInfo(modPath);
-		if (!_modInfo)
+		if (!mod.error.empty())
 		{
-			LogError("Failed to load ModInfo for mod \"{0}\"", modString);
+			report(mod, mod.error);
 			continue;
 		}
-		const auto &modInfo = *_modInfo;
-		LogInfo("Loaded modinfo for mod ID \"{0}\"", modInfo.getID());
-		if (modInfo.getStatePath() != "")
+		LogInfo("Loading rules of mod ID \"{0}\"", mod.info.getID());
+		auto &check = checks.emplace_back(mod, ModCheck{}).second;
+		// The extracted base game needs no check, and it takes a while
+		modCheck = mod.isBase() ? nullptr : &check;
+		bool loaded = true;
+		if (!mod.info.getStatePath().empty())
 		{
-			auto modStatePath = modPath + "/" + modInfo.getStatePath();
-			LogInfo("Loading mod gamestate \"{0}\"", modStatePath);
-
-			if (!this->loadGame(modStatePath))
-			{
-				LogError("Failed to load mod ID \"{0}\"", modInfo.getID());
-			}
+			loaded = this->loadGame(mod.path + "/" + mod.info.getStatePath());
 		}
-
-		auto _language = getModLanguageInfo(modInfo);
-		LogInfo("Loading mod language");
-		if (_language)
+		if (auto language = getModLanguageInfo(mod.info); language && !language->patch.empty())
 		{
-			const auto language = *_language;
-			LogWarning("Loading mod language {0}", language.ID);
-			if (!language.patch.empty())
-			{
-				const auto patchPath = modPath + "/" + language.patch;
-				LogInfo("Loading mod language patch \"{0}\"", patchPath);
-				if (!this->loadGame(patchPath))
-				{
-					LogError("Failed to load mod language patch \"{0}\"", patchPath);
-				}
-			}
+			loaded &= this->loadGame(mod.path + "/" + language->patch);
 		}
-		LogInfo("Loading mod language complete");
-
-		const auto &difficultySubmods = modInfo.getDifficultySubmods();
-		const auto difficultySubmodIt = difficultySubmods.find(this->difficulty);
-		if (difficultySubmodIt != difficultySubmods.end())
+		const auto &submods = mod.info.getDifficultySubmods();
+		if (auto submod = submods.find(this->difficulty); submod != submods.end())
 		{
-			const auto &difficultySubmodPath = difficultySubmodIt->second;
-			LogInfo("Loading difficulty-{0} submod \"{1}\" for mod \"{2}\"", this->difficulty,
-			        difficultySubmodPath, modInfo.getID());
-			if (!this->appendGameState(difficultySubmodPath))
+			loaded &= this->appendGameState(submod->second);
+		}
+		modCheck = nullptr;
+		if (!loaded && check.problems.empty())
+		{
+			report(mod, tr("Its rules cannot be loaded."));
+		}
+	}
+
+	// A later mod may add what an earlier one refers to
+	const auto known = knownObjects(*this);
+	for (const auto &[mod, check] : checks)
+	{
+		for (const auto &problem : check.problems)
+		{
+			report(mod, problem);
+		}
+		for (const auto &[id, prefix] : check.references)
+		{
+			// Some objects, such as the parts of battle maps, load only when they are needed
+			const auto kind = known.lower_bound(prefix);
+			if (!known.count(id) && kind != known.end() && kind->rfind(prefix, 0) == 0)
 			{
-				LogError("Failed to load difficulty-{0} submod \"{1}\" for mod \"{2}\"",
-				         this->difficulty, difficultySubmodPath, modInfo.getID());
+				report(mod, format(tr("{0} does not exist."), id));
 			}
 		}
 	}
