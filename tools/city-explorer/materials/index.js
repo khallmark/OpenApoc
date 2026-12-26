@@ -27,7 +27,8 @@ const files=[stone,wood,metal,glass,paint,cloth,plants,light,alien];
 // props use the same list up to the painted lights.
 export const names=[null,'matte','paint','chrome','steel','wood','fabric','leather','plastic','glaze','glass',
     'stone','paper','gold','leaf','marble','foliage','light',
-    'basalt','magma','crystal','flesh','fungus','crosswood'];
+    'basalt','magma','crystal','flesh','fungus','crosswood',
+    'tissue','chitin','bone','water'];
 export const number=name=>{
     const n=names.indexOf(name);
     if (n<1) throw Error(`Unknown material ${name}`);

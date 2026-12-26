@@ -26,13 +26,19 @@ export function report(sheets, tagOf, named, models = new Set()) {
     for (const [set, rows] of Object.entries(sheets)) for (const [layer, i, hash] of rows) {
         const tag = tagOf(set, layer, i);
         if (tag) tags.set(`${layer}:${hash}`, tag);
+        seen.add(tag);
     }
+    // Damaged and spare parts are in no web pack. Native battles draw them too, and
+    // bake_battle3d.py names each after its first set and number.
+    for (const [set, rows] of Object.entries(sheets)) for (const [layer, i, hash] of rows)
+        if (layer < 4 && i < 256 && !tags.has(`${layer}:${hash}`)) tags.set(`${layer}:${hash}`, `${set.slice(0, 2)}${'GLRF'[layer]}${i}`);
     for (const [set, rows] of Object.entries(sheets)) {
         const hashes = new Map(rows.map(([layer, i, hash]) => [`${layer}:${i}`, hash]));
         const city = set === 'CITY' || set === 'ALIEN', palette = city || set === '35TUBES' ? set : 'TACTICAL';
         for (const [layer, i, hash, state, placed, owner] of rows) {
-            // A frame of a loop belongs to the map part that plays it.
-            const tag = city ? `${set} ${i}` : tags.get(owner ? `${owner[0]}:${hashes.get(owner.join(':'))}` : `${layer}:${hash}`);
+            // Two parts can share a still picture and play different loops. A frame of a
+            // loop belongs to the map part that plays it.
+            const tag = city ? `${set} ${i}` : tagOf(set, ...(owner ?? [layer, i])) ?? tags.get(owner ? `${owner[0]}:${hashes.get(owner.join(':'))}` : `${layer}:${hash}`);
             const id = [city ? set : '', layer, hash, palette].join('|');
             const status = state === 'unused' ? 'unused' : named.has(tag) ? 'named' : models.has(tag) ? 'model' : 'guess';
             if (tag) seen.add(tag);

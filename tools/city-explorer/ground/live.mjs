@@ -6,6 +6,7 @@ import {loadModels, modelOf} from './library.js';
 import {prepare} from './model.js';
 import {bindings, fittedModel, fixtures, inks, modelsOf, objects, propModels, wholes} from './props.js';
 import {tilesetStamp} from './stamps.mjs';
+import {surfaceMap, surfaces} from './surfaces.js';
 
 const [, , source, out] = process.argv;
 const pack = JSON.parse(readFileSync(source));
@@ -79,13 +80,18 @@ for (const [cell, tag] of list) {
     } else if (fittedModel(tag)) single.push([tag, ...drawn([1, 1, 1], [[0, 0, 0, cell << 3 | 3]]).meshes[0]]);
     else if (!objects.some(o => o.tiles.some(t => t.tags.includes(tag)))) old.push(tag);
 }
+// A battle also shows damaged parts, which the list that the web viewer uses leaves out.
+const {numbers = [], panes = [], speckled = []} = surfaceMap({set: pack, atlas},
+    parts.filter(part => surfaces.has(part[5])).map(part => [part[1], part[5]])) ?? {};
 const pictures = [...props.coats.spots].map(([model, {layer, x, y, size}]) => [model, layer, x, y, size]);
 const metadata = Buffer.from(JSON.stringify({set: pack.id, stamp, meshes, parts, rotor, finishes, tops, tube: index(pack.tube),
+    surfaces: {speckled, panes: panes.map(({x, y, width, height}) => [x, y, width, height])},
     joined: index(pack.joined), faces: ['x+', 'y+', 'y-'].map(way => index(pack.faces?.[way])),
     props: {whole, single, fixtures: hung, old, layers: props.coats.layers, pictures}}));
 // Two numbers a vertex: its place on a picture, see propModels().
 const coat = props.coat ?? new Uint16Array(props.vertices.length / 4);
 const header = new Uint32Array([0x324c4e47, props.vertices.length, atlas.width, atlas.height, metadata.length]);
-writeFileSync(out, Buffer.concat([header, props.vertices, coat, atlas.pixels, metadata].map(a => Buffer.from(a.buffer, a.byteOffset, a.byteLength))));
+writeFileSync(out, Buffer.concat([header, props.vertices, coat, atlas.pixels, metadata,
+    Uint8Array.from(numbers), ...panes.map(p => p.pixels)].map(a => Buffer.from(a.buffer, a.byteOffset, a.byteLength))));
 console.log(pack.id, parts.length, 'parts', meshes.length, 'meshes', props.vertices.length / 24, 'triangles', atlas.width, 'x', atlas.height,
     whole.length, 'whole props', single.length, 'single', hung.length, 'on walls', old.length, 'without a model', props.coats.layers, 'layers');

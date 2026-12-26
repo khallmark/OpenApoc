@@ -28,8 +28,8 @@ const speckles=new Set(gather('speckled').flatMap(([,tags])=>pairs(tags).map(([t
 
 // `numbers` has one per texel, for the spare channel of the relief texture.
 // `panes` holds new paint for glass: one even tint, with the frame as it was.
-export function surfaceMap({set,atlas:{width,height,pixels}}) {
-    const list=unpack(packed[set.id.slice(0,2)]);
+// `list` pairs atlas slots with their tags.
+export function surfaceMap({set,atlas:{width,height,pixels}},list=unpack(packed[set.id.slice(0,2)])) {
     if (!list.length) return null;
     const numbers=new Uint8Array(width*height), panes=[], full=width===2048, scale=width/2048, glass=number('glass');
     const speckled=full ? list.filter(([,tag])=>speckles.has(tag)).map(([sprite])=>sprite) : [];

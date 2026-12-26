@@ -52,6 +52,7 @@ if (ground) {
         return {groundVertex:vertex, groundShadow:shadowFragment, groundFragment:fragment,
             fullScreen:typeof fullScreen==='undefined'?'':fullScreen,
             compositeFragment:typeof compositeFragment==='undefined'?'':compositeFragment,
+            surfaceHeader:typeof surfaceHeader==='undefined'?'':surfaceHeader,
             fluxVertex:typeof fluxVertex==='undefined'?'':fluxVertex,
             fluxFragment:typeof fluxFragment==='undefined'?'':fluxFragment}`,
         )(window, window, sceneFx, nearbyGLSL, lampGLSL, casinoGLSL, GAME_CODES, ...Object.values(surfaceLight)),

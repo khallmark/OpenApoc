@@ -168,6 +168,27 @@ BattleTiles::BattleTiles(const std::string &pack, const std::string &pictures)
 	boost::property_tree::ptree data;
 	boost::property_tree::read_json(stream, data);
 	map.tileset = data.get<std::string>("set");
+	// Packs of an older baker end here, and the colours say what their surfaces are made of.
+	if (auto surfaces = data.get_child_optional("surfaces");
+	    surfaces && file.peek() != std::ifstream::traits_type::eof())
+	{
+		map.materials.resize(map.atlas.size());
+		file.read(reinterpret_cast<char *>(map.materials.data()), map.materials.size());
+		map.speckled = numbers(surfaces->get_child("speckled"));
+		for (const auto &row : surfaces->get_child("panes"))
+		{
+			const auto at = numbers(row.second);
+			if (at.size() != 4 || std::min({at[0], at[1], at[2], at[3]}) < 0 ||
+			    at[0] + at[2] > int(width) || at[1] + at[3] > int(height))
+				throw std::runtime_error("Invalid pane in " + pack);
+			auto &pane = map.panes.emplace_back(GroundMesh::Pane{at[0], at[1], at[2], at[3], {}});
+			pane.paint.resize(size_t(pane.width) * pane.height);
+			file.read(reinterpret_cast<char *>(pane.paint.data()),
+			          pane.paint.size() * sizeof(Colour));
+		}
+		if (!file)
+			throw std::runtime_error("Incomplete battle tileset " + pack);
+	}
 	stamp = data.get<std::string>("stamp", "");
 	office = map.tileset == "06OFFICE";
 	map.finishes = numbers(data.get_child("finishes"));

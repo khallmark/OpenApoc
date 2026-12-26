@@ -51,17 +51,26 @@ export default {
             '05F105-106 '+
             // Solid blocks, plain or with the reinforcement showing, and pale stairs.
             '06F124 07F216-217 14F134 21F131 27F219 01F108 01F110-112 01F114-125 15F210-219 15F221-225 37F41-44 '+
+            // The amber rock of the tubes, concrete on building sites, and plain slabs.
+            '35F38-39 35F41 35F44 35F85-86 35L19 35R18 25F161-165 25F167-171 27F31-44 27G22 27G31-36 27G39 32G66 48G17 11G10 11G16 '+
+            '35F28 35F52-79 35L27 25F172-174 27F50 10F71-74 10F79-82 10F111-112 50F34-35 02F44-45 23F109-110 06F75-76 '+
+            '01F142-143 28G151 36G6 48G84-85 48G107-108 48F87 48F101 48F107-110 48F115 48F118 11F59-60 15F72-73 01F113 '+
             // Rocks, heaps of rubble and burnt remains.
-            '10F59-70 10F75-78 10F83-84 28F8-12 28F14 28F223-228 28F231-232 36F85 37F213-219 37F220-225 48F86 48F88-100 48F103-105 48F111-114 48F116-117 '+
+            '02F26 02F34-35 04F180-181 19F208-210 10F59-70 10F75-78 10F83-84 28F8-12 28F14 28F223-228 28F231-232 36F85 37F213-219 37F220-225 48F86 48F88-100 48F103-105 48F111-114 48F116-117 '+
             '51F94-102 51F105-106 51F108 51F115-116 51F118 52F107 52F116-117 55F116',
         // Red arrows and yellow edges painted on the landing decks.
         'stone 5:paint 9:paint 10:paint 13:paint':'25G50-61 25G66-68 25G73-78 25F221 25F223-236',
         // Grass beside a pavement.
         'stone 9:foliage':'28G1-2 28G4 28G8 28G26 28G29 28G31',
         // Stands of the stadium: a stone step, a blue side and wooden seats.
-        'stone 5:wood 6:paint 10:wood':'10F213-215 10F218-221 10F224 10F228-230 10F232-234',
+        'stone 5:wood 6:paint 10:wood':'10F213-215 10F225 10F218-221 10F224 10F228-230 10F232-234',
+        // Rocks with pink flowers between them.
+        'stone 11:foliage':'48G13-16',
+        // Stone stairs under a red carpet.
+        'stone 0:fabric 5:fabric 10:fabric':'01F106-107 37F45-46 01F109',
         // Polished floors, blocks and columns.
-        'marble':'01G6-8 01G10-11 01G19-32 01G34-36 01G38-39 01G62 01G66-67 01G75 01G116 04G42-43 04G77 06G1-3 06G14-15 06G61-62 06G69-70 06G72 10G19-20 '+
+        'marble':'01G12 04G25-27 06R77 07G62 12G23 '+
+            '04G24 01G50 06G52 07G90 12G22 06F160-167 07F3-4 07F6-11 07F13-14 07F16 07F18-19 07F21-22 06L78 06L81 06R73 06R76 06R83-84 01G6-8 01G10-11 01G19-32 01G34-36 01G38-39 01G62 01G66-67 01G75 01G116 04G42-43 04G77 06G1-3 06G14-15 06G61-62 06G69-70 06G72 10G19-20 '+
             '10G93 15G44-45 15G78 15G90 21G1-2 23G1-2 25G1-3 25G6-12 25G16-19 25G28 27G5-6 36G2-3 36G7-9 36G11-12 36G37 36G39 36G44 '+
             '01F21-36 01F38-58 01F61-62 06F24-25 06F32 07F89 11F176-189 15F204 27F30 27F78 27F129-136 '+
             '06L6-8 06L29-31 06L79-80 06L82-84 06L107 06L113-114 06L137 06L156 06R7-9 06R31-33 06R74 06R82 06R89'
@@ -69,7 +78,11 @@ export default {
     city: {
         // Old blocks, burnt-out and lived in, the arched halls, pale stone and rubble.
         [`stone ${trim}`]:'1 195-210 212-225 253-258 356 waste 357 360 366 368-369 390 393 421 425 429 433 437 455-456 470 530 607-608 '+
-            '655 657-658 662 689-691 693 719-750 752-775 777-781 834 890-899 901-908 947-951',
+            '655 657-658 662 689-691 693 719-750 752-775 777-781 834 890-899 901-908 947-951 '+
+            '359 362-363',
+        // A wrecked block with its red pipe and roof, and earth under orange tiles.
+        'stone 16-27:steel 64-75:gold':'706',
+        'stone 175-189:matte 16-27:steel':'234 672',
         // Brick halls, one with a steel canopy.
         [`stone ${trim} 20-27:steel`]:'364-365',
         // Roads, bridges, pavements and landing pads, with painted lines and grass verges.

@@ -73,12 +73,14 @@ vec3 nearbySheen(vec3 world, vec3 n, vec3 eye, vec3 paint, vec4 m) {
     return rgb/(1.+.7*max(rgb.r,max(rgb.g,rgb.b)));
 }`;
 
-// What the "Materials" pass paints each material. Unnamed surfaces are magenta.
+// What the "Materials" pass paints each material. Textured models are dark blue, and
+// unnamed surfaces are magenta.
 export const chartGLSL = `
 vec3 chartOf(int number) {
-    const vec3 chart[23]=vec3[23](vec3(.45),vec3(.25,.45,.85),vec3(.9,.95,1.),vec3(.6,.7,.78),vec3(.6,.36,.15),
+    const vec3 chart[27]=vec3[27](vec3(.45),vec3(.25,.45,.85),vec3(.9,.95,1.),vec3(.6,.7,.78),vec3(.6,.36,.15),
         vec3(.85,.35,.45),vec3(.4,.2,.1),vec3(.95,.6,.2),vec3(.3,.75,.95),vec3(.1,.9,.9),vec3(.7,.65,.5),
         vec3(.95,.93,.8),vec3(.95,.8,.1),vec3(.4,.8,.2),vec3(.85,.8,.95),vec3(.1,.6,.15),vec3(1.,1.,.35),
-        vec3(.3,.32,.4),vec3(1.,.4,.05),vec3(.75,.45,1.),vec3(.8,.25,.3),vec3(.55,.75,.3),vec3(.72,.5,.25));
-    return number>0 ? chart[number-1] : vec3(1.,0.,1.);
+        vec3(.3,.32,.4),vec3(1.,.4,.05),vec3(.75,.45,1.),vec3(.8,.25,.3),vec3(.55,.75,.3),vec3(.72,.5,.25),
+        vec3(.6,.15,.4),vec3(.45,.1,.1),vec3(.9,.87,.7),vec3(.1,.35,.6));
+    return number>0 ? chart[number-1] : number<0 ? vec3(.12,.15,.24) : vec3(1.,0.,1.);
 }`;

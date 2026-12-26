@@ -43,23 +43,27 @@ def pictures(cd, stem):
     ends = dict(zip(cuts, cuts[1:]))
     out = []
     for start in starts:
-        raw = data[start:ends.get(start, start)]
-        out.append(hashlib.sha1(raw).hexdigest()[:12] if drawn(raw) else None)
+        image = pixels(data[start:ends.get(start, start)])
+        out.append(hashlib.sha1(image).hexdigest()[:12] if image else None)
     return out
 
 
-def drawn(raw):
+def pixels(raw):
+    """The drawn part of a picture. Two sheets can pack the same one in different runs."""
     if len(raw) < 16:
-        return False
-    if unpack_from('<H', raw)[0] != 1:
-        return True
-    pos = 12
+        return b''
+    mode, _, _, w, _, h = unpack_from('<6H', raw)
+    if mode != 1:
+        return raw
+    image, pos = np.zeros((h, w), np.uint8), 12
     while pos + 8 <= len(raw) and raw[pos:pos+4] != b'\xff\xff\xff\xff':
-        count, = unpack_from('<H', raw, pos + 5)
-        if any(raw[pos+8:pos+8+count]):
-            return True
+        skip, _, count = unpack_from('<IBH', raw, pos)
+        y, x = divmod(skip, 640)
+        if y < h and x < w:
+            run = np.frombuffer(raw[pos+8:pos+8+min(count, w - x)], np.uint8)
+            image[y, x:x+len(run)] = run
         pos += 8 + count
-    return False
+    return image.tobytes() if image.any() else b''
 
 
 def follow(placed, links):

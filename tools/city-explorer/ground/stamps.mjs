@@ -12,7 +12,8 @@ import {bindings, families, modelsOf, objects, propModels} from './props.js';
 const library = new URL('../models/glb/', import.meta.url);
 // What turns the CD into parts, and models into props. Any edit to these counts.
 const sources = ['assemble.py', 'live.mjs', 'model.js', 'scenery.js', 'vehicles.js', 'library.js', 'props.js', 'enhanced.js',
-    'shapes.js', 'chairs.js', '../../bake_battle3d.py'];
+    'shapes.js', 'chairs.js', 'surfaces.js', ...readdirSync(new URL('../materials/', import.meta.url)).sort().map(file => `../materials/${file}`),
+    '../../bake_battle3d.py'];
 
 const sum = () => createHash('sha256');
 const short = hash => hash.digest('hex').slice(0, 16);

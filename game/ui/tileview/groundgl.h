@@ -69,6 +69,16 @@ struct GroundMesh
 	int pictureSide = 0, pictureLayers = 0;
 	std::vector<std::array<uint16_t, 4>> instances, sprites;
 	std::vector<int> finishes, tops;
+	// What each texel of the atlas is made of, see materials/index.js of the web viewer. Empty
+	// leaves that to the colours. The panes have paint of their own then, and some floors speckles.
+	struct Pane
+	{
+		int x, y, width, height;
+		std::vector<Colour> paint;
+	};
+	std::vector<uint8_t> materials;
+	std::vector<Pane> panes;
+	std::vector<int> speckled;
 	// A live map: count up after changing the instances and batches.
 	uint64_t revision = 0;
 	// Parts between tiles, such as a sliding door. Like an instance, but not rounded.

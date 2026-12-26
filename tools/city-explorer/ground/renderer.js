@@ -716,8 +716,9 @@ vec3 lightMaterial(vec3 paint, int number) {
 #ifdef FIXED_LAMPS
         if (relit) rgb=mix(rgb,min(vec3(1.),albedo*1.4+.08),lampShine(sprite,albedo)*min(1.,glow));
 #endif
-        // Alien and craft lights keep the glow and pulse of the composite pass.
-        if (relit && number==17 && (profile==2 || profile==3)) {
+        // Alien and craft lights keep the glow and pulse of the composite pass, and so
+        // does the vivid tissue around them.
+        if (relit && (number==17 || number==24) && (profile==2 || profile==3)) {
             emission=vividOf(paint)*(profile==2 ? 1. : .7);
             rgb=mix(rgb,paint*(1.+.4*glow),emission*glow*.55);
         }
@@ -984,8 +985,8 @@ void shade() {
     if (passView==5) {
         vec4 paint=texelFetch(atlas,ivec2(paintUV()*across),0);
         if ((decal || (cutout!=0 && !glazing)) && paint.a<.5) discard;
-        // A library model's picture has no name, but its lamps are lights.
-        int shown=coating==16 ? (grainway.x<0. ? 17 : 0) : coating>=0 ? coating+1 : known;
+        // A library model brings its own finish and needs no name. Its lamps are lights.
+        int shown=coating==16 ? (grainway.x<0. ? 17 : -1) : coating>=0 ? coating+1 : known;
         color=vec4(chartOf(shown)*(.62+.38*abs(dot(normal,normalize(vec3(.35,.55,.8))))),1.);
         return;
     }
@@ -1766,8 +1767,8 @@ function halved(from, size) {
     return out;
 }
 
-// Enhanced compiles the scene again with this in front, so Vanilla and the
-// native viewer run the same code as before.
+// Enhanced compiles the scene again with this in front, so Vanilla runs the same
+// code as before. So do native battles whose pack has materials.
 const surfaceHeader = `#version 300 es
 #define SURFACES
 precision highp float;

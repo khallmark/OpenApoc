@@ -34,7 +34,7 @@ struct GroundGL::State : ExplorerGL
 	};
 	std::vector<Lift> lifts;
 	Vec2<int> sceneSize{};
-	GLuint targets[3]{}, sceneResolve = 0;
+	GLuint targets[4]{}, sceneResolve = 0;
 	GLuint skyFrame = 0, skyTexture = 0;
 	bool skyReady = false;
 	GLuint halo = 0, haloBuffer = 0, haloVAO = 0;
@@ -66,7 +66,18 @@ struct GroundGL::State : ExplorerGL
 		glBindBuffer(GL_ARRAY_BUFFER, instances);
 		lightsReady = true;
 	}
-	static constexpr GLenum colors[] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1};
+	static constexpr GLenum colors[] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1,
+	                                    GL_COLOR_ATTACHMENT2};
+	// Named materials also write how each pixel shines, for the shots that light it later.
+	bool named = false;
+	int outputs() const { return named ? 3 : 2; }
+	std::string rich(const char *source) const
+	{
+		std::string text = source, version = "#version 300 es";
+		if (named)
+			text.replace(text.find(version), version.size(), surfaceHeader);
+		return text;
+	}
 	int profile = 0;
 
 	GLuint rears = 0, glassFrame = 0, glassDepth[2]{};
@@ -348,7 +359,8 @@ struct GroundGL::State : ExplorerGL
 			double target = leaf ? 90 : metal ? 176 : glass ? 134 : 141;
 			double gain = pow(target / (mean + 15), glass ? .22 : leaf ? .32 : metal ? .4 : .54);
 			pixels[i] = {byte(128 + slope * (l - r)), byte(128 + slope * (u - d)),
-			             byte(128 * std::clamp(gain, .72, 1.65)), 0};
+			             byte(128 * std::clamp(gain, .72, 1.65)),
+			             named ? map.materials[i] : uint8_t(0)};
 		}
 		GLuint texture;
 		glGenTextures(1, &texture);
@@ -362,43 +374,48 @@ struct GroundGL::State : ExplorerGL
 		glActiveTexture(GL_TEXTURE0);
 	}
 
+	// The scene's colour, normals, depth and, with named materials, its shine.
+	static GLenum place(int i) { return i == 2 ? GL_DEPTH_ATTACHMENT : colors[i == 3 ? 2 : i]; }
+	static int unit(int i) { return i == 3 ? 15 : 2 + i; }
+
 	bool initScene(const GroundMesh &map)
 	{
-		composite = link(fullScreen, compositeFragment);
+		composite = link(fullScreen, rich(compositeFragment).c_str());
 		if (!composite)
 			return false;
 		glUseProgram(composite);
 		glUniform1i(glGetUniformLocation(composite, "windows"), 7);
 		glUniform1i(glGetUniformLocation(composite, "nearbyWalls"), 10);
+		glUniform1i(glGetUniformLocation(composite, "traits"), 15);
 		glUniform1i(glGetUniformLocation(composite, "steps"), resolution == 1024 ? 8 : 14);
 		glGenFramebuffers(1, &scene);
 		glBindFramebuffer(GL_FRAMEBUFFER, scene);
 		if (samples)
 		{
-			glGenRenderbuffers(3, targets);
-			for (int i = 0; i < 3; ++i)
+			glGenRenderbuffers(outputs() + 1, targets);
+			for (int i = 0; i <= outputs(); ++i)
 			{
 				glBindRenderbuffer(GL_RENDERBUFFER, targets[i]);
-				glFramebufferRenderbuffer(GL_FRAMEBUFFER, i == 2 ? GL_DEPTH_ATTACHMENT : colors[i],
-				                          GL_RENDERBUFFER, targets[i]);
+				glFramebufferRenderbuffer(GL_FRAMEBUFFER, place(i), GL_RENDERBUFFER, targets[i]);
 			}
-			glDrawBuffers(2, colors);
+			glDrawBuffers(outputs(), colors);
 			glGenFramebuffers(1, &sceneResolve);
 			glBindFramebuffer(GL_FRAMEBUFFER, sceneResolve);
 		}
-		glDrawBuffers(2, colors);
+		glDrawBuffers(outputs(), colors);
 		int i = 0;
-		for (auto name : {"image", "normals", "sceneDepth"})
+		for (auto name : {"image", "normals", "sceneDepth", "traits"})
 		{
+			if (i > outputs())
+				break;
 			GLuint texture;
 			glGenTextures(1, &texture);
-			glActiveTexture(GL_TEXTURE2 + i);
+			glActiveTexture(GL_TEXTURE0 + unit(i));
 			glBindTexture(GL_TEXTURE_2D, texture);
 			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
 			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-			glFramebufferTexture2D(GL_FRAMEBUFFER, i == 2 ? GL_DEPTH_ATTACHMENT : colors[i],
-			                       GL_TEXTURE_2D, texture, 0);
-			glUniform1i(glGetUniformLocation(composite, name), 2 + i++);
+			glFramebufferTexture2D(GL_FRAMEBUFFER, place(i), GL_TEXTURE_2D, texture, 0);
+			glUniform1i(glGetUniformLocation(composite, name), unit(i++));
 		}
 		trackLifts(map, map.instances);
 		int n = std::atoi(map.tileset.c_str());
@@ -527,7 +544,7 @@ struct GroundGL::State : ExplorerGL
 				glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, viewport.x, viewport.y, 0,
 				             GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, nullptr);
 			}
-			for (int i = 0; i < 3; ++i)
+			for (int i = 0; i <= outputs(); ++i)
 			{
 				if (samples)
 				{
@@ -536,7 +553,7 @@ struct GroundGL::State : ExplorerGL
 					                                 i == 2 ? GL_DEPTH_COMPONENT24 : GL_RGBA8,
 					                                 viewport.x, viewport.y);
 				}
-				glActiveTexture(GL_TEXTURE2 + i);
+				glActiveTexture(GL_TEXTURE0 + unit(i));
 				glTexImage2D(GL_TEXTURE_2D, 0, i == 2 ? GL_DEPTH_COMPONENT24 : GL_RGBA8, viewport.x,
 				             viewport.y, 0, i == 2 ? GL_DEPTH_COMPONENT : GL_RGBA,
 				             i == 2 ? GL_UNSIGNED_INT : GL_UNSIGNED_BYTE, nullptr);
@@ -582,15 +599,16 @@ struct GroundGL::State : ExplorerGL
 	{
 		glDisable(GL_SCISSOR_TEST);
 		glBindFramebuffer(GL_DRAW_FRAMEBUFFER, sceneResolve);
-		const GLenum normals[] = {GL_NONE, GL_COLOR_ATTACHMENT1};
-		for (int i : {0, 1})
+		for (int i = 0; i < outputs(); i++)
 		{
+			GLenum only[] = {GL_NONE, GL_NONE, GL_NONE};
+			only[i] = colors[i];
 			glReadBuffer(colors[i]);
-			glDrawBuffers(i + 1, i ? normals : colors);
+			glDrawBuffers(i + 1, only);
 			glBlitFramebuffer(0, 0, viewport.x, viewport.y, 0, 0, viewport.x, viewport.y,
 			                  GL_COLOR_BUFFER_BIT | (i ? 0 : GL_DEPTH_BUFFER_BIT), GL_NEAREST);
 		}
-		glDrawBuffers(2, colors);
+		glDrawBuffers(outputs(), colors);
 	}
 
 	void compose(const GroundMesh &map, const GroundCamera &c, int cut, bool emit, double pulse)
@@ -802,7 +820,12 @@ struct GroundGL::State : ExplorerGL
 			samples = std::min(4, maximum);
 		}
 		caster = link(groundVertex, groundShadow);
+#ifdef GROUND_COMPOSITE
+		named = map.materials.size() == map.atlas.size() && *surfaceHeader;
+		program = link(groundVertex, rich(groundFragment).c_str());
+#else
 		program = link(groundVertex, groundFragment);
+#endif
 		if (!program || !caster)
 			return false;
 #ifdef GROUND_COMPOSITE
@@ -896,6 +919,19 @@ void main(){ color=texelFetch(image,ivec2(gl_FragCoord.xy),0); })");
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
 		glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, map.atlasSize.x, map.atlasSize.y, 0, GL_RGBA,
 		             GL_UNSIGNED_BYTE, map.atlas.data());
+#ifdef GROUND_COMPOSITE
+		if (named)
+		{
+			for (const auto &p : map.panes)
+				glTexSubImage2D(GL_TEXTURE_2D, 0, p.x, p.y, p.width, p.height, GL_RGBA,
+				                GL_UNSIGNED_BYTE, p.paint.data());
+			GLuint speckled[8]{};
+			for (int i : map.speckled)
+				if (i >= 0 && i < 256)
+					speckled[i >> 5] |= 1u << (i & 31);
+			glUniform4uiv(glGetUniformLocation(program, "speckled"), 2, speckled);
+		}
+#endif
 		glGenerateMipmap(GL_TEXTURE_2D);
 		upload(map.vertices);
 		glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 32, nullptr);
