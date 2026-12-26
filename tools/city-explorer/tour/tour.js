@@ -2,6 +2,8 @@
 // opens the shots it can show; see city.js and ground.js. A shot on another
 // page is reached by its address, and this tab remembers the way back.
 import {createPlayer} from './player.js';
+import {plan} from './plan.js';
+import {random} from '../ground/battle.js';
 
 const KEPT='tour',BACK='back';
 const icon=path=>`<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" stroke="none" d="${path}"/></svg>`;
@@ -10,7 +12,8 @@ const markup=`<style>
 #tour[hidden]{display:none}
 #tour button{min-height:36px;padding:0 11px;border-radius:5px;color:inherit;font:inherit}#tour .icon{width:38px;padding:0;display:grid;place-items:center}#tour svg{width:18px;height:18px;margin:0}
 #tour #tourPlay{min-width:88px;background:#94e3f1;color:#0d2535}
-#tour div{min-width:0;padding:0 10px}#tour p{display:flex;justify-content:space-between;gap:10px;margin:0 0 5px;font-size:13px}#tour p span{overflow:hidden;text-overflow:ellipsis}#tour p small{font-size:12px;color:#a9c0d1}
+#tour div{min-width:0;padding:0 10px}#tour p{display:flex;justify-content:space-between;gap:10px;margin:0 0 5px;font-size:13px}#tour p small{font-size:12px;color:#a9c0d1}
+#tour select{flex:1 1 0;min-width:0;height:22px;padding:0;border:0;border-radius:4px;background:none;color:inherit;font:inherit;text-overflow:ellipsis;cursor:pointer}#tour select:hover{background:#2a465d}#tour option,#tour optgroup{background:#1d354a}
 #tour progress{display:block;width:100%;height:4px;appearance:none;border:0;border-radius:2px;overflow:hidden;background:#24415a}#tour progress::-webkit-progress-bar{background:#24415a}#tour progress::-webkit-progress-value{background:#94e3f1}#tour progress::-moz-progress-bar{background:#94e3f1}
 #tour.ended :is(#tourSkip,#tourReplay){visibility:hidden}
 :is(.fighting,.airborne) #tour,.touring :is(#hint,#weapons){display:none}
@@ -22,7 +25,7 @@ const markup=`<style>
 <button id="tourBack" class="icon" aria-label="Previous shot" title="Previous shot (←)">${icon('M5 5h3v14H5zM20 5v14L9 12z')}</button
 ><button id="tourPlay" title="Play or pause (Space)">Play</button
 ><button id="tourSkip" class="icon" aria-label="Next shot" title="Next shot (→)">${icon('M16 5h3v14h-3zM4 5l11 7L4 19z')}</button
-><div><p><span role="status"></span><small></small></p><progress max="1" value="0" aria-label="Tour progress"></progress></div
+><div><p><select aria-label="Shot" title="Go to a shot"></select><small role="status"></small></p><progress max="1" value="0" aria-label="Tour progress"></progress></div
 ><button id="tourReplay" title="Start the tour again with your settings">Replay</button
 ><button id="tourLeave" title="Go back to where you were (Esc)">Leave</button>`;
 
@@ -35,6 +38,7 @@ const markup=`<style>
  *   open(shot)       prepares it: 'ready', or why it cannot be shown
  *   camera(shot,tick), place(pose), pose()   pose() is what place() left
  *   show(shot,tick)  everything but the camera
+ *   settle()         leaves a view that only the tour can hold
  *   home(), back(home)   where the viewer was
  *   busy(), clear()  whether Fly, Battle or Weapons has the screen; end them
  *   caption(shot), state(shot,tick), prefetch(shot), takeover, button
@@ -42,34 +46,47 @@ const markup=`<style>
 export async function mountTour(page){
  const response=await fetch(new URL('showcase.json',import.meta.url));
  if(!response.ok)throw Error('The tour could not be loaded.');
- const tour=await response.json(),player=createPlayer(tour),report=[];
+ // The catalog names every battle map there is. Without it the tour has the rest.
+ const sets=await fetch(new URL('../ground/catalog.json',import.meta.url)).then(r=>r.json()).then(({sets})=>sets,()=>[]);
+ const tour=plan(await response.json(),sets),player=createPlayer(tour),report=[],starts=[];
+ tour.scenes.reduce((sum,scene)=>(starts.push(sum),sum+scene.ticks),0);
  const {params}=page,length=tour.scenes.reduce((sum,scene)=>sum+scene.ticks,0);
  const strip=Object.assign(document.createElement('div'),{id:'tour',hidden:true,innerHTML:markup});
  strip.setAttribute('role','group');strip.setAttribute('aria-label','Demo tour');
- const find=name=>strip.querySelector(name),play=find('#tourPlay'),label=find('span'),count=find('small'),bar=find('progress'),note=find('#tourNote');
+ const find=name=>strip.querySelector(name),play=find('#tourPlay'),list=find('select'),count=find('small'),bar=find('progress'),note=find('#tourNote');
  let open=false,home=null,shown=null,last=0,looping=false,entry=0,skipped='';
 
+ const groups=new Map();
+ tour.scenes.forEach((scene,i)=>{
+  const {chapter}=scene;
+  if(!groups.has(chapter))groups.set(chapter,Object.assign(document.createElement('optgroup'),{label:chapter}));
+  const name=sets.find(set=>set.id===scene.map)?.title;
+  groups.get(chapter).append(new Option(scene.view==='city'?page.view==='city'?page.caption(scene):`${scene.title}`:[name??scene.map,scene.title].filter(Boolean).join(' · '),i));
+ });
+ list.append(...groups.values());
  const moved=()=>page.busy()||!shown||page.pose().some((v,i)=>Math.abs(v-shown[i])>1e-6);
  function show(){
+  // Rain, water, lamps and lightning follow the tour's own time, so that a shot
+  // looks the same in every run. It is the time since the first shot began.
+  window.sceneClock=(starts[player.index]+player.tick)/tour.ticksPerSecond*1000;
   page.show(player.scene,player.tick);
   page.place(page.camera(player.scene,player.tick));
   shown=page.pose();
  }
  const write=(el,text)=>{if(el.textContent!==text)el.textContent=text};
  function paint(){
-  const before=tour.scenes.slice(0,player.index).reduce((sum,scene)=>sum+scene.ticks,0);
   strip.classList.toggle('ended',player.ended);
   write(play,player.ended?'Play again':player.playing?'Pause':'Play');
-  write(label,player.ended?'End of the tour':page.caption(player.scene));
-  write(count,player.ended?'':player.ready?`${player.index+1} of ${tour.scenes.length}`:'Loading…');
+  if(document.activeElement!==list)list.value=player.index;
+  write(count,player.ended?'End of the tour':player.ready?`${player.index+1} of ${tour.scenes.length}`:'Loading…');
   write(note,skipped||page.note?.()||'');
-  bar.value=(before+player.tick)/length;
+  bar.value=(starts[player.index]+player.tick)/length;
  }
  const keep=()=>sessionStorage.setItem(KEPT,JSON.stringify({home,playing:player.playing}));
  /** Go to another page, or load this one with another city. */
  function travel({view,map,layout,floor},shot){
   const target=new URL(page.root,location.href);
-  if(view==='battle'){target.pathname+='ground/';target.hash=`${map.slice(0,2)}/${layout}/${floor}`}
+  if(view==='battle'){target.pathname+='ground/';target.hash=`${map.slice(0,2)}/${layout??''}/${floor??''}`}
   else params.set('map',map);
   if(shot)params.set('tour',shot);else params.delete('tour');
   target.search=params;
@@ -96,6 +113,7 @@ export async function mountTour(page){
    return;
   }
   player.ready=true;
+  window.chance=random(player.index+1);window.calm?.();
   // The first frame of a shot is tick 0, however long its map took.
   show();paint();last=performance.now();run();
   const next=tour.scenes[player.index+1];
@@ -145,6 +163,7 @@ export async function mountTour(page){
  /** Close the tour where it stands. */
  function release(){
   open=player.playing=false;entry++;
+  delete window.sceneClock;window.chance=Math.random;window.calm?.();page.settle?.();
   strip.hidden=true;document.body.classList.remove('touring');page.button.setAttribute('aria-pressed','false');
   sessionStorage.removeItem(KEPT);params.delete('tour');page.write();
  }
@@ -170,6 +189,7 @@ export async function mountTour(page){
  find('#tourSkip').onclick=()=>go(player.skip);
  find('#tourReplay').onclick=()=>{player.playing=true;go(()=>player.open(0))};
  find('#tourLeave').onclick=leave;
+ list.onchange=()=>{const index=+list.value;list.blur();go(()=>player.open(index))};
  addEventListener('keydown',e=>{
   if(!open||page.busy()||e.altKey||e.ctrlKey||e.metaKey||e.target.closest?.('select,input,#divider'))return;
   if(e.key===' '&&e.target.closest?.('button,a,summary'))return;

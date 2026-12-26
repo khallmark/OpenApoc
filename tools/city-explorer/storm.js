@@ -27,7 +27,7 @@ function chooseRoof(){
   if(!screen)continue;
   const u=screen[0]/innerWidth,v=screen[1]/innerHeight;
   if(u<.08 || u>.92 || v<.16 || v>.84)continue;
-  const rank=Math.random()+point[2]/120-2*Math.hypot(u-.5,v-.48);
+  const rank=window.chance()+point[2]/120-2*Math.hypot(u-.5,v-.48);
   if(rank>score && exposed(point)){score=rank;hit=point}
  }
  return hit;
@@ -35,10 +35,10 @@ function chooseRoof(){
 function roofArcs([x,y,z]){
  const arcs=[];
  for(let i=0;i<8;i++){
-  const angle=(i+Math.random()*.5)*Math.PI/4,dx=Math.cos(angle),dy=Math.sin(angle);
-  const arc=[[x,y,z]],length=9+Math.random()*17;
+  const angle=(i+window.chance()*.5)*Math.PI/4,dx=Math.cos(angle),dy=Math.sin(angle);
+  const arc=[[x,y,z]],length=9+window.chance()*17;
   for(let r=1;r<length;r+=1.3){
-   const jitter=Math.random()*1.8-.9,u=x+r*dx-jitter*dy,v=y+r*dy+jitter*dx;
+   const jitter=window.chance()*1.8-.9,u=x+r*dx-jitter*dy,v=y+r*dy+jitter*dx;
    const h=roofHeight(u,v);
    if(h<22 || Math.abs(h-z)>4)break;
    arc.push([u,v,h+.45]);
@@ -110,14 +110,14 @@ function flightBolt(){
    function segment(a,b,k){data.push(...a,k,...b,0)}
    function fork(p,dx,dy,dz,n,k){
     for(let i=0;i<n;i++){
-     const step=dz/n,jitter=()=>step*(Math.random()-.5)*.94;
+     const step=dz/n,jitter=()=>step*(window.chance()-.5)*.94;
      const q=[p[0]+dx/n+jitter(),p[1]+dy/n+jitter(),p[2]+step];
      if(k===1){
       const mid=[(p[0]+q[0])*.5+jitter()*.42,(p[1]+q[1])*.5+jitter()*.42,p[2]+step*.5];
       segment(p,mid,k);segment(mid,q,k);
      }else segment(p,q,k);
      p=q;
-     if(k===1 && i%7===4)fork(p,(Math.random()-.5)*65,(Math.random()-.5)*65,32,9,.43);
+     if(k===1 && i%7===4)fork(p,(window.chance()-.5)*65,(window.chance()-.5)*65,32,9,.43);
     }
    }
    fork(impact,0,0,520,80,1);

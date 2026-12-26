@@ -389,12 +389,11 @@
         for(const button of [...modes,$('battle'),$('fly')])
          button.addEventListener('click',()=>range.close(),true);
         // The tour's code loads on the first press, or for an address that names a shot.
-        // The Alien Dimension's own map has no shots yet, so it has no Demo button.
         let demo;
         const openDemo=async shot=>{
          demo??=import('./tour/city.js').then(({mountCityTour})=>mountCityTour({
           number,views,trace,along,url,carry,button:$('demo'),
-          name:map=>district.options[map-1].text,
+          name:map=>map==='alien'?'Alien Dimension':district.options[map-1].text,
           fitScale:(yaw,pitch)=>freeAngle?fitScale():fitScale(yaw,pitch),
           // Sprites and Compare lock the angle and keep the free one for later.
           pose:()=>[X,Y,Z,...(freeAngle??[angle,tilt]),s],
@@ -405,6 +404,8 @@
           },
           fit:()=>fit,
           ready:()=>requestedMode==null,
+          /** The ruins around the city and the craft, whether they came or not. */
+          async loaded(){await sceneryLoaded;openFleet();while(arriving)await new Promise(requestAnimationFrame)},
           busy:()=>flying||battleOn&&!battlePanel.hidden,
           locked:()=>!picture.hidden,
           /** Set up a battle without its own controls, or clear it away. False if any craft could not be loaded. */
@@ -420,6 +421,14 @@
            return complete;
           },
           seek:t=>{battleT=t},
+          range:()=>remastered&&range.adapter,gates,
+          /** Hold the staged dimension gate at a time, or put it away. */
+          gate(t){
+           gateTour=t!==null;
+           if(gateTour!==gateDemo){if(gateTour)jump('portal');else{gateDemo=false;update()}}
+           if(gateTour){gatePaused=true;gateTime=t%portalLoop}
+          },
+          gateReady:async()=>{jump('portal');gateTour=true;stageGates();await gateFile;return !!drawGates},
           battleView(name){battleCamera(name);cameraName='free';return [X,Y,Z,angle,tilt,s]},
           battleState:t=>({events:scene.shots.filter(shot=>shot.t0<=t).map(shot=>`${shot.w.id} at ${shot.t0.toFixed(3)}`),
            blasts:scene.effects.filter(effect=>effect.t<=t).length,falls:[...scene.ruin.values()].filter(b=>b.fall<=t).map(b=>b.fall),
@@ -430,10 +439,8 @@
          try{window.tour=await demo;window.tour.start(shot)}
          catch(e){demo=null;console.warn('The tour is unavailable.',e);$('demo').title='Unavailable. Press to try again.'}
         };
-        if(!sites){
-         $('demo').hidden=false;$('demo').onclick=()=>openDemo();
-         if(url.searchParams.has('tour'))openDemo(url.searchParams.get('tour'));
-        }
+        $('demo').hidden=false;$('demo').onclick=()=>openDemo();
+        if(url.searchParams.has('tour'))openDemo(url.searchParams.get('tour'));
        }
       }
       const district=$('district'),url=new URL(location.href),choice=url.searchParams.get('map');

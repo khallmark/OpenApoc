@@ -6,6 +6,7 @@ import {inks, metalOf, modelsOf, propModels} from './props.js';
 import {loadModels} from './library.js';
 import {surfaceMap} from './surfaces.js';
 import {mountGround} from '../playground/ground.js';
+import {arsenal} from './arsenal.js';
 let range;
 
 const $ = id => document.getElementById(id);
@@ -30,7 +31,8 @@ function draw() {
     if (!map || frame) return;
     clearTimeout(pulse);
     cancelAnimationFrame(checkFrame);
-    frame = requestAnimationFrame(time => {
+    frame = requestAnimationFrame(now => {
+        const time = window.sceneTime(now);
         frame = null;
         range?.refresh();
         // The shot's own light, then that of fires, gas and devices.
@@ -38,7 +40,7 @@ function draw() {
             .map(({at, color, power, radius, size}) => ({position: at, color, intensity: power, radius, size}))].slice(0, 8);
         if (fight.playing && units) {
             // A queued frame can predate the click that resumed playback.
-            fight.time = clamp((time-fight.start)/1000, fight.time, fight.timeline.duration);
+            fight.time = clamp((now-fight.start)/1000, fight.time, fight.timeline.duration);
             if (fight.time >= fight.timeline.duration) play(false);
         }
         if (fight.timeline) {
@@ -52,7 +54,7 @@ function draw() {
             $('clock').value = fight.time;
             $('clockText').textContent = `${fight.time.toFixed(1)} s`;
         }
-        const shake = !reducedMotion.matches && camera.mode === 'model' && !camera.pass && camera.fx?.shake;
+        const shake = !reducedMotion.matches && camera.mode === 'model' && !camera.pass && !camera.eye && camera.fx?.shake;
         const t = fight.time*90;
         const view = shake ? {...camera, x: camera.x+shake*6*Math.sin(t*1.7), y: camera.y+shake*5*Math.cos(t*2.3)} : camera;
         const moving = gpu.draw(view, reducedMotion.matches ? null : time);
@@ -66,8 +68,8 @@ function draw() {
             // Pace the effect at 30 Hz. Back off after a slow frame
             // without permanently freezing the lift after a map load.
             checkFrame = requestAnimationFrame(next => {
-                if (next-time < 30) draw();
-                else pulse = setTimeout(draw, Math.min(250,(next-time)/2));
+                if (next-now < 30) draw();
+                else pulse = setTimeout(draw, Math.min(250,(next-now)/2));
             });
         }
     });
@@ -88,12 +90,14 @@ function fit(top = false) {
     liftView = false;
     fitZoom = fitScale(top);
     const view = top ? {yaw: Math.PI/2, pitch: Math.PI/2} : iso;
-    Object.assign(camera, view, {zoom: fitZoom, x: 0, y: -22});
+    Object.assign(camera, view, {zoom: fitZoom, x: 0, y: -22, eye: 0});
     draw();
 }
 
 function zoom(factor, x = 0, y = 0) {
     if (!map) return;
+    // Only the tour stands at eye level. The map's own controls start from outside.
+    if (camera.eye) return fit();
     liftView = false;
     const target = clamp(camera.zoom*factor, fitZoom*.4, 10);
     camera.x = x + (camera.x-x)*target/camera.zoom;
@@ -128,17 +132,20 @@ function floor(level) {
     const direction = Math.sign(level - camera.level);
     while (direction && level > 0 && level <= map.size[2] && !map.occupied.has(level)) level += direction;
     if (!map.occupied.has(level)) return;
-    camera.level = level;
-    for (const button of $('levels').children) {
-        button.setAttribute('aria-pressed', Number(button.value) === camera.level);
-        button.classList.toggle('lower', !camera.solo && Number(button.value) < camera.level);
-    }
+    showLevel(level);
     $('levels').querySelector('[aria-pressed=true]').scrollIntoView({block:'nearest',inline:'nearest'});
     $('solo').setAttribute('aria-pressed', camera.solo);
     $('walls').setAttribute('aria-pressed', camera.walls);
     keepPlace();
     if ($('lineup').value) gather();
     draw();
+}
+function showLevel(level) {
+    camera.level = level;
+    for (const button of $('levels').children) {
+        button.setAttribute('aria-pressed', Number(button.value) === camera.level);
+        button.classList.toggle('lower', !camera.solo && Number(button.value) < camera.level);
+    }
 }
 
 /** Tilesets 39 to 48 are the ten sites of the Alien Dimension, in order. */
@@ -338,6 +345,7 @@ function step(delta) {
 // Pivot around the selected room in closeups, and the whole map at fit.
 function orbit(delta, pitch = camera.pitch) {
     if (!map) return;
+    if (camera.eye) return fit();
     if (delta || pitch !== camera.pitch) liftView = false;
     const {x, y} = camera;
     const focus = clamp(camera.zoom/fitZoom-1, 0, 1);
@@ -567,6 +575,7 @@ new ResizeObserver(() => {
     const fitted = camera.zoom === fitZoom && camera.x === 0 && camera.y === -22;
     fitZoom = scale;
     if (liftView) return closeUp();
+    if (camera.eye) return draw();
     // Keep the default framing inset in screen pixels. Otherwise preserve the
     // world point under the canvas centre by scaling pan and zoom together.
     if (!fitted) return zoom(ratio);
@@ -594,6 +603,7 @@ canvas.onwheel = e => {
 };
 canvas.onpointerdown = e => {
     liftView = false;
+    if (camera.eye) fit();
     canvas.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId, e);
 };
@@ -689,8 +699,11 @@ try {
     let demo;
     const openDemo = async shot => {
         demo ??= import('../tour/ground.js').then(({mountGroundTour}) => mountGroundTour({
-            canvas, view: camera, params: chosen, button: $('demo'), aim, floor,
-            map: () => map, layout: () => layout.value,
+            canvas, view: camera, params: chosen, button: $('demo'), aim, floor, fit, showLevel,
+            vertices: () => prepared.vertices,
+            /** Draw this moment of a battle that the tour put together. */
+            moment(fx) { camera.fx = fx; draw(); },
+            map: () => map, layout: () => layout.value, first: () => layout.options[0]?.value, arsenal,
             set: id => id ? catalog.sets.find(s => s.id === id) : pack?.set,
             file: set => model ? `${set.id}.gz` : set.file,
             async load(set, choice, level) {
@@ -701,7 +714,7 @@ try {
             // Pan and zoom relative to Fit, so they hold in another window size.
             framing: () => liftView ? {lift: true} : {x: camera.x/camera.zoom, y: camera.y/camera.zoom, scale: camera.zoom/fitZoom},
             reframe({yaw, pitch, x, y, scale, lift}) {
-                Object.assign(camera, {yaw, pitch});
+                Object.assign(camera, {yaw, pitch, eye: 0});
                 if (lift) { liftView = true; return closeUp(); }
                 const zoom = fitZoom*scale;
                 Object.assign(camera, {zoom, x: x*zoom, y: y*zoom});

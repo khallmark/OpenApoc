@@ -76,6 +76,7 @@
 #include "game/ui/general/notificationscreen.h"
 #include "game/ui/general/videoscreen.h"
 #include "game/ui/tileview/cityexplorer.h"
+#include "game/ui/tileview/tour.h"
 #include "game/ui/ufopaedia/ufopaediacategoryview.h"
 #include "game/ui/ufopaedia/ufopaediaview.h"
 #include "library/sp.h"
@@ -2059,6 +2060,8 @@ void CityView::renderCityScene()
 	if (viewMode == TileViewMode::Strategy)
 		state->current_city->outside = nullptr;
 	CityTileView::render();
+	if (Tour::running())
+		return Tour::render();
 	if (DEBUG_SHOW_VEHICLE_PATH || DEBUG_SHOW_VEHICLE_TARGETS)
 	{
 		static const Colour groundColor = {255, 255, 64, 255};
@@ -2876,6 +2879,11 @@ void CityView::update()
 			break;
 	}
 	baseForm->findControl("BUTTON_SPEED5")->Enabled = this->state->canTurbo();
+	if (Tour::running())
+	{
+		turbo = false;
+		ticks = Tour::paused() ? 0 : 1;
+	}
 
 	if (turbo)
 	{
@@ -2969,6 +2977,7 @@ void CityView::update()
 		}
 	}
 
+	Tour::update(*state);
 	CityTileView::update();
 
 	// Update debug menu
@@ -4137,6 +4146,8 @@ void CityView::initiateBuildingMission(sp<GameState> state, StateRef<Building> b
 
 void CityView::eventOccurred(Event *e)
 {
+	if (Tour::eventOccurred(e))
+		return;
 	if (overlayTab->isVisible())
 	{
 		overlayTab->eventOccured(e);

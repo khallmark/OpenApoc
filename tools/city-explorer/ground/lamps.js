@@ -4,7 +4,7 @@
 // A map can hold thousands of lamps, far more than a shader can loop over, so
 // their light is traced once per map into a small 3D texture. Walls and floors
 // stop it, and a little of it spreads around corners.
-import {project} from './effects.js';
+import {project, lensGLSL} from './effects.js';
 
 // Shared by every lit surface. The native viewer bakes its shaders without this.
 export const LAMP_LIGHT = 13, LAMP_GLOW = 14;
@@ -65,7 +65,7 @@ void main() {
     if (lamp.z<cut.x || lamp.z>=cut.y) { gl_Position=vec4(2.,2.,2.,1.); return; }
     gl_Position=project(lamp.xyz);
     gl_Position.xy+=q*size*scale;
-    gl_Position.z-=size/6000.;
+    gl_Position=pulled(gl_Position,size);
 }`;
 export const haloFragment = `#version 300 es
 precision highp float;
@@ -73,13 +73,15 @@ in vec2 q;
 flat in vec3 glow;
 flat in float size, behind;
 uniform highp sampler2D sceneDepth;
+${lensGLSL}
 out vec4 color;
 void main() {
     float r=dot(q,q);
     if (r>=1.) discard;
-    float scene=texelFetch(sceneDepth,ivec2(gl_FragCoord.xy),0).r, room=(scene-gl_FragCoord.z)*12000.;
+    float scene=texelFetch(sceneDepth,ivec2(gl_FragCoord.xy),0).r, near=nearness(gl_FragCoord.z*2.-1.), room=near-nearness(scene*2.-1.);
     // The still scene never cuts a slice: the fade below already ends there.
-    gl_FragDepth=min(gl_FragCoord.z+behind*size/12000.,scene-.00001);
+    float slice=optics.y==0. ? gl_FragCoord.z+behind*size/12000. : .5+.5*(optics.y+optics.z/(optics.x-near+behind*size));
+    gl_FragDepth=min(slice,scene-.00001);
     color=vec4(glow*(exp(-4.*r)+1.2*exp(-26.*r))*(1.-r)*clamp(room/size,0.,1.),0.);
 }`;
 

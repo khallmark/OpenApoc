@@ -1,7 +1,7 @@
 // Plays the Demo tour on a stepped clock and compares runs. Build _site first.
 //   node audit/tour.mjs check [shot ...]         play twice, then at 30 and 10 fps,
 //                                                then by day in Mesh, and compare
-//   node audit/tour.mjs sheet NAME [query]       photograph every shot into NAME
+//   node audit/tour.mjs sheet NAME [query] [shot ...]   photograph shots into NAME
 //   node audit/tour.mjs compare NAME OTHER       one page, one row per shot
 import {existsSync, mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import {join, resolve} from 'node:path';
@@ -90,17 +90,21 @@ async function check(url, shots) {
     if (failed) process.exitCode = 1;
 }
 
-/** Three stamped photographs of every shot, kept in build/audit/tour/NAME. */
-async function sheet(url, name, query) {
-    const folder = join(out, 'tour', name), page = await launch({width: 960, height: 540, ratio: 1}), rows = [];
+/**
+ * Three stamped photographs of the listed shots, or of the whole tour, kept in
+ * build/audit/tour/NAME. On a battle map they are the whole map, the battle
+ * camera and eye level. Fails if a shot is passed over or the page has an error.
+ */
+async function sheet(url, name, query, only) {
+    const folder = join(out, 'tour', name), page = await launch({width: 960, height: 540, ratio: 1}), rows = [], wrong = [];
     mkdirSync(folder, {recursive: true});
     try {
-        // Lightning is not seeded, so photographs leave storms off.
-        let at = await begin(page, url, {query: `${query && query+'&'}storm=0&arcs=0`});
+        let at = await begin(page, url, {shot: only?.[0], query});
         const {shots} = await page.run('({shots:tour.tour.scenes.map(s=>({id:s.id,ticks:s.ticks}))})');
-        while (at !== 'end') {
+        for (let i = 1; at !== 'end'; i++) {
+            if (only && at !== only[i-1]) wrong.push(`${only[i-1]}: passed over`);
             const {ticks} = shots.find(shot => shot.id === at), frames = [];
-            for (const part of [.02, .5, .98]) {
+            for (const part of [.2, .4, .75]) {
                 const tick = Math.round(ticks*part);
                 // Glows and lifts pulse with the browser's frame time, so hold it still.
                 await page.run(`tour.pause();
@@ -109,14 +113,23 @@ async function sheet(url, name, query) {
                 await wait(2500);
                 const {data} = await page.send('Page.captureScreenshot', {format: 'png'}), file = `${at}-${tick}.png`;
                 writeFileSync(join(folder, file), Buffer.from(data, 'base64'));
-                frames.push({file, stamp: await page.run(`['tick ${tick}',document.querySelector('#tour p span').textContent,document.querySelector('#display summary b').textContent,'time or glow '+document.querySelector('#amount').value].join(' · ')`)});
+                frames.push({file, stamp: await page.run(`['tick ${tick}',document.querySelector('#tour select').selectedOptions[0].textContent,document.querySelector('#display summary b').textContent,'time or glow '+document.querySelector('#amount').value].join(' · ')`)});
             }
             rows.push({id: at, frames});
+            if (page.errors.length) wrong.push(`${at}: ${page.errors.splice(0).join(' ')}`);
+            if (only) {
+                if (i === only.length) break;
+                at = await begin(page, url, {shot: only[i], query});
+                continue;
+            }
             await page.run('window.held=null');
             await cross(page);
             at = await ready(page, at);
         }
-        writeFileSync(join(folder, 'shots.json'), JSON.stringify({all: shots.map(shot => shot.id), rows}));
+        if (!only) wrong.push(...shots.filter(shot => !rows.some(row => row.id === shot.id)).map(shot => `${shot.id}: passed over`));
+        writeFileSync(join(folder, 'shots.json'), JSON.stringify({all: only ?? shots.map(shot => shot.id), rows}));
+        console.log(wrong.length ? `Broken:\n  ${wrong.join('\n  ')}` : `${rows.length} shots, no errors.`, `\n${folder}`);
+        if (wrong.length) process.exitCode = 1;
     } finally { await page.close(); }
 }
 
@@ -166,7 +179,10 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const [task, ...rest] = process.argv.slice(2), server = await serve(out);
     try {
         if (task === 'check') await check(server.url, rest.length ? rest : undefined);
-        else if (task === 'sheet' && rest[0]) await sheet(server.url, rest[0], rest[1] ?? '');
+        else if (task === 'sheet' && rest[0]) {
+            const [name, ...more] = rest, query = more[0]?.includes('=') ? more.shift() : '';
+            await sheet(server.url, name, query, more.length ? more : undefined);
+        }
         else if (task === 'compare' && rest[1]) await compare(server.url, rest[0], rest[1]);
         else throw Error('Say check, sheet NAME or compare NAME OTHER.');
     } finally { server.close(); }

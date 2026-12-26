@@ -244,7 +244,8 @@ class GameState : public std::enable_shared_from_this<GameState>
 
 	// Called on a newly started Game to setup initial state that isn't serialized in (random
 	// vehicle positions etc.) - it is not called
-	void startGame();
+	// A seed other than zero comes before those in the options.
+	void startGame(uint64_t fixedSeed = 0);
 	// Called after serializing in to hook up 'secondary' data (stuff that is derived from stuff
 	// that is serialized but not serialized itself). This should also be called on starting a new
 	// game after startGame()

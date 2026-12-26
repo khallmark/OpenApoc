@@ -161,7 +161,7 @@ files.set('surface-light.js',source('surface-light.js'));
 for(const file of readdirSync(new URL('materials/',import.meta.url)))files.set(`materials/${file}`,source(`materials/${file}`));
 // The Lighting button loads these on the first press.
 for(const file of ['lab.js','undither.js','trace.js','pathtrace.js','citytrace.js'])files.set(file,source(file));
-for(const file of ['player.js','tour.js','city.js','ground.js','showcase.json'])files.set('tour/'+file,source('tour/'+file));
+for(const file of ['player.js','plan.js','walk.js','duel.js','tour.js','city.js','ground.js','showcase.json'])files.set('tour/'+file,source('tour/'+file));
 for(const file of ['city','ground','controls','shot','ordnance','sound'])files.set(`playground/${file}.js`,source(`playground/${file}.js`));
 // The model library, its page with every version side by side, and the viewer
 // code that draws the old ones.

@@ -107,6 +107,7 @@ set (GAMEUI_SOURCE_FILES
 	tileview/cityview.cpp
 	tileview/tileplugin.cpp
 	tileview/tileview.cpp
+	tileview/tour.cpp
 
 	ufopaedia/ufopaediacategoryview.cpp
 	ufopaedia/ufopaediaview.cpp
@@ -186,6 +187,7 @@ set (GAMEUI_HEADER_FILES
 	tileview/citytileview.h
 	tileview/cityview.h
 	tileview/tileview.h
+	tileview/tour.h
 
 	ufopaedia/ufopaediacategoryview.h
 	ufopaedia/ufopaediaview.h

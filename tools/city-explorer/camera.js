@@ -34,7 +34,7 @@ const gates=sites?[[2320,816,136],[2384,752,136],[2416,832,136]]:
  }
  return [x,(downtown[1]+dy)*32+16,120];
 });
-let gateDemo=false,gatePaused=matchMedia('(prefers-reduced-motion: reduce)').matches;
+let gateTour=false,gateDemo=false,gatePaused=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const gateExit=4,gateEntry=11.2;
 let gateTime=0,gateLast,gateLoop,gateFile,drawGates;
 // The gate is a library model, so nothing shows until its file has arrived.
@@ -59,7 +59,7 @@ gatePlay.onclick=()=>{gatePaused=!gatePaused;update()};
 function stageGates(){
  if(!gateDemo&&gatePlay.hidden)return [];
  if(gateDemo&&remastered)gateFile??=loadGate().catch(e=>console.warn('The dimension gate could not be loaded.',e));
- const active=drawGates&&gateDemo&&!flying&&!battleOn&&!document.body.classList.contains('touring')&&
+ const active=drawGates&&gateDemo&&!flying&&!battleOn&&(gateTour||!document.body.classList.contains('touring'))&&
   picture.hidden&&!style&&!lightingPass&&sunHour!==null&&!tracing()&&$('mesh')?.getAttribute('aria-pressed')!=='true';
  gatePlay.hidden=!active;
  const label=gatePaused?'Play gate':'Pause gate';
@@ -130,7 +130,7 @@ const fade=500;
 let blink;
 function padLight(){
  if(still.matches)return 1;
- const now=performance.now(),t=Math.min(1,now%1000/fade),on=t*t*(3-2*t);
+ const now=window.sceneTime(),t=Math.min(1,now%1000/fade),on=t*t*(3-2*t);
  return Math.floor(now/1000)%2?1-on:on;
 }
 function blinkSoon(){

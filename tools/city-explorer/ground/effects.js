@@ -64,7 +64,36 @@ vec3 fxSurface(vec3 lit, vec3 paint, vec3 world, vec3 normal) {
     return rgb;
 }`;
 
+// The view has no perspective until `optics` is set, for a camera at eye level. It
+// holds how far the eye stands from the map's middle, two terms that turn a
+// distance into depth, and the nearest distance drawn. Left at zero, as in the
+// native viewer, every point projects as it always did.
+export const lensGLSL = `
+uniform vec4 optics;
+// The place on screen, and how far it lies toward the viewer.
+vec4 throughLens(vec2 at, float near) {
+    if (optics.y==0.) return vec4(at,-near/6000.,1.);
+    float away=optics.x-near;
+    return vec4(at,optics.y*away+optics.z,away);
+}
+// The reverse of that depth, from -1 to 1.
+float nearness(float depth) { return optics.y==0. ? -6000.*depth : optics.x-optics.z/(depth-optics.y); }
+// The same place on screen, but sorted as if it were closer.
+vec4 pulled(vec4 p, float by) {
+    if (optics.y==0.) p.z-=by/6000.;
+    else p.z=p.w*(optics.y+optics.z/max(optics.w,p.w-by));
+    return p;
+}
+// Lines are widened on screen, so they must not start behind the eye.
+void ahead(inout vec4 a, inout vec4 b) {
+    if (optics.y==0.) return;
+    vec4 from=a;
+    if (a.w<optics.w && b.w>optics.w) a=mix(a,b,(optics.w-a.w)/(b.w-a.w));
+    if (b.w<optics.w && from.w>optics.w) b=mix(b,from,(optics.w-b.w)/(from.w-b.w));
+}`;
+
 export const project = `
+${lensGLSL}
 uniform vec4 angle;
 uniform vec2 scale, pan, viewport;
 uniform vec3 center;
@@ -72,7 +101,7 @@ vec4 project(vec3 p) {
     vec3 v=(p-center)*vec3(1.41421356,1.41421356,2.30940108);
     float depth=dot(v.xy,angle.xy);
     vec2 screen=vec2(dot(v.xy,vec2(angle.y,-angle.x)), v.z*angle.w-depth*angle.z);
-    return vec4(screen*scale+pan, -(depth*angle.w+v.z*angle.z)/6000., 1.);
+    return throughLens(screen*scale+pan, depth*angle.w+v.z*angle.z);
 }`;
 
 const boxVertex = `#version 300 es
@@ -202,18 +231,18 @@ void main() {
         return;
     }
     gl_Position=project(place.xyz);
-    heart=vec2(gl_Position.z*6000.,floor(place.z/20.)*20.+2.5);
+    heart=vec2(optics.y==0. ? gl_Position.z*6000. : gl_Position.w-optics.x,floor(place.z/20.)*20.+2.5);
     if (info.x==13.) {
         // A flame stands on its base.
         gl_Position.xy+=vec2(corner.x*1.15,corner.y+.8)*place.w*1.41421356*scale;
-        gl_Position.z-=.6*place.w/6000.;
+        gl_Position=pulled(gl_Position,.6*place.w);
         return;
     }
     gl_Position.xy+=corner*place.w*1.41421356*scale;
     // Pull round sprites toward the camera so a floor does not slice them.
     // A cloud stays put, or it would show in front of the wall that holds it.
     float pull=place.w*(info.z<0. ? .2 : .8);
-    gl_Position.z-=pull/6000.;
+    gl_Position=pulled(gl_Position,pull);
     // Where the square meets the floor of its storey, to fade out above it.
     float above=place.z-floor(place.z/20.)*20.-1.5;
     ground=-(max(0.,above)*2.30940108+pull*angle.z)/(max(.2,angle.w)*place.w*1.41421356);
@@ -230,6 +259,7 @@ flat in vec4 span, cover;
 flat in vec3 middle;
 flat in vec2 heart;
 uniform highp sampler2D sceneDepth;
+${lensGLSL}
 uniform vec4 angle;
 uniform vec2 scale, pan;
 uniform vec3 center;
@@ -242,8 +272,9 @@ float around(float p, vec2 ends) { return kind.x==5. ? smoothstep(-24.,46.,max(e
 // between it and the effect hides it, as far as that wall runs; a nearer object in the room does so softly. The
 // floor below does not, or it would slice every round sprite.
 float clear() {
-    vec2 size=vec2(textureSize(sceneDepth,0)), v=((gl_FragCoord.xy/size)*2.-1.-pan)/scale;
-    float z=-6000.*(texelFetch(sceneDepth,ivec2(gl_FragCoord.xy),0).r*2.-1.), near=z*angle.w-v.y*angle.z;
+    float z=nearness(texelFetch(sceneDepth,ivec2(gl_FragCoord.xy),0).r*2.-1.);
+    vec2 size=vec2(textureSize(sceneDepth,0)), v=(((gl_FragCoord.xy/size)*2.-1.)*(optics.y==0. ? 1. : optics.x-z)-pan)/scale;
+    float near=z*angle.w-v.y*angle.z;
     vec3 at=center+vec3((near*angle.xy+v.x*vec2(angle.y,-angle.x))/1.41421356,(z*angle.z+v.y*angle.w)/2.30940108);
     vec3 side=vec3(sign(angle.xy),1.), way=at-middle, open=vec3(1.);
     for (int i=0;i<3;i++) if ((at[i]-walls[i])*side[i]>1.) {
@@ -325,11 +356,12 @@ out vec4 col;
 flat out float style;
 void main() {
     vec4 a=project(from.xyz), b=project(to.xyz);
-    vec2 d=(b.xy-a.xy)*viewport, perp=normalize(vec2(-d.y,d.x)+1e-6);
+    ahead(a,b);
+    vec2 d=(b.xy/b.w-a.xy/a.w)*viewport, perp=normalize(vec2(-d.y,d.x)+1e-6);
     float zoom=scale.x*viewport.x*.5;
     vec4 p=mix(a,b,corner.x);
-    p.xy+=perp*corner.y*max(1.2,from.w*zoom*1.41421356*2.)/viewport;
-    p.z-=1./6000.;
+    p.xy+=perp*corner.y*max(1.2*p.w,from.w*zoom*1.41421356*2.)/viewport;
+    p=pulled(p,1.);
     q=corner;
     col=tint;
     style=to.w;
@@ -438,7 +470,7 @@ export function effects(gl) {
         gl.linkProgram(program);
         if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
         const u = {program};
-        for (const name of ['angle','scale','pan','center','viewport']) u[name] = gl.getUniformLocation(program, name);
+        for (const name of ['angle','scale','pan','center','viewport','optics']) u[name] = gl.getUniformLocation(program, name);
         return u;
     }
     function layout(shape, vertex, instance) {
@@ -509,6 +541,7 @@ export function effects(gl) {
         if (!values.length) return;
         gl.useProgram(pass.program);
         gl.uniform4fv(pass.angle, view.angle);
+        gl.uniform4fv(pass.optics, view.optics ?? [0,0,0,0]);
         gl.uniform2fv(pass.scale, view.scale);
         gl.uniform2fv(pass.pan, view.pan);
         gl.uniform3fv(pass.center, view.center);
@@ -605,7 +638,7 @@ export function effects(gl) {
         if (!frame.fields?.length) return;
         const [cos, sin, tilt, rise] = view.angle;
         fields.trace(view.mirror ?? null);
-        fields.draw(frame.fields, {angle:view.angle, scale:view.scale, pan:view.pan, center:view.center, squash:[1,1,RISE], eye:[cos*rise,sin*rise,tilt]});
+        fields.draw(frame.fields, {angle:view.angle, scale:view.scale, pan:view.pan, center:view.center, squash:[1,1,RISE], optics:view.optics ?? [0,0,0,0], ortho:!view.eye, eye:view.eye ?? [cos*rise,sin*rise,tilt]});
     }
 
     // Upload lights and scorch marks to the scene program before it draws.

@@ -226,5 +226,5 @@ export function controls(adapter) {
     window.addEventListener('keydown',e=>{
         if (active && e.key==='Escape') {e.stopImmediatePropagation();close()}
     },true);
-    return {close,refresh,retry,get active(){return active},get lights(){return lights}};
+    return {adapter,close,refresh,retry,get active(){return active},get lights(){return lights}};
 }

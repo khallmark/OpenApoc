@@ -434,6 +434,7 @@ void CityTileView::render()
 	// The vehicle glides between two simulation steps, so the 3D view follows what is drawn.
 	if (scene3d && followed && followed->tileObject)
 		centerPos = followed->tileObject->getDrawCenter();
+	followTour();
 
 	int vehiclesDrawn = 0;
 

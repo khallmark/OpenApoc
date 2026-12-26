@@ -781,16 +781,18 @@ void GameState::fillOrgStartingProperty()
 	dispatchPolice(*this);
 }
 
-void GameState::startGame()
+void GameState::startGame(uint64_t fixedSeed)
 {
 	// An explicit seed wins over everything: it is what makes a run reproducible on demand and
 	// still freely variable, which comparing two AIs over the same campaign requires. Zero keeps
 	// the previous behaviour exactly, so nothing that did not ask for a seed changes.
-	const auto explicitSeed = config().getInt("OpenApoc.NewFeature.RngSeed");
+	const auto explicitSeed =
+	    fixedSeed ? fixedSeed
+	              : static_cast<uint64_t>(config().getInt("OpenApoc.NewFeature.RngSeed"));
 	if (explicitSeed != 0)
 	{
 		LogInfo("Seeding game RNG with explicit seed {0}", explicitSeed);
-		rng.seed(static_cast<uint64_t>(explicitSeed));
+		rng.seed(explicitSeed);
 	}
 	else if (config().getBool("OpenApoc.NewFeature.SeedRng"))
 	{

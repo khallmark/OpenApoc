@@ -1,4 +1,4 @@
-import {effects, sceneFx, LIGHT_WALLS} from './effects.js';
+import {effects, sceneFx, lensGLSL, LIGHT_WALLS} from './effects.js';
 import {RISE} from './battle.js';
 import {casinoGLSL, GAME_CODES} from './casino.js';
 import {piles, settle} from './remains.js';
@@ -10,8 +10,14 @@ import {LAMP_LIGHT, LAMP_GLOW, beamAt, lampGLSL, haloVertex, haloFragment, haloS
 // City explorer's light projection, fitted to the current tactical map.
 // Tactical z steps project to twice the height of a horizontal texel.
 const COATS = 28; // Texture units above those of the ray tracers.
+const eyeGLSL = `
+uniform vec4 eyeAt; // Where the eye stands, on equal axes, and 1. Zero without perspective.
+vec3 eyeward(vec3 p) {
+    return eyeAt.w==0. ? vec3(angle.xy*angle.w,angle.z) : normalize(eyeAt.xyz-p*vec3(1.,1.,1.633));
+}`;
 const lighting = `
 uniform vec4 angle;
+${eyeGLSL}
 uniform vec3 center;
 uniform bool casting, glazing, overhead;
 const vec3 sun=vec3(-.72,.46,1.);
@@ -57,6 +63,7 @@ vec3 octDecode(vec2 e) {
 
 const projection = `
 ${lighting}
+${lensGLSL}
 layout(location=2) in vec4 cell;
 uniform vec2 scale, pan;
 out vec2 fieldUV;
@@ -68,7 +75,7 @@ vec4 project(vec3 p) {
     float depth = dot(v.xy,angle.xy);
     vec2 screen = vec2(dot(v.xy,vec2(angle.y,-angle.x)), v.z*angle.w-depth*angle.z);
     fieldUV=screen*vec2(1.,-1.);
-    return vec4(screen*scale+pan, -(depth*angle.w+v.z*angle.z)/6000.,1.);
+    return throughLens(screen*scale+pan, depth*angle.w+v.z*angle.z);
 }`;
 
 const vertex = `#version 300 es
@@ -185,7 +192,7 @@ void main() {
         normal=normal*c+cross(axle,normal)*s+axle*dot(axle,normal)*(1.-c);
     }
     // Panes show both sides. A solid membrane shows only its near side.
-    vec3 toward=casting ? sun*vec3(1.,1.,1.633) : vec3(angle.xy*angle.w,angle.z);
+    vec3 toward=casting ? sun*vec3(1.,1.,1.633) : eyeward(origin+point);
     if ((glazing || frames) && !curtain && metal!=3 && dot(normal,toward)<0.) normal=-normal;
     if (!overhead && dot(normal,toward)<=0.) {
         gl_Position=vec4(2.,2.,2.,1.);
@@ -198,7 +205,7 @@ void main() {
     // are part of the building and keep their own faces.
     bool outer=kind==3 && ((behind<65535. && ((normal.x<-.9 && point.x<.01) || (normal.y<-.9 && point.y<.01))) ||
                            (behind<65534. && normal.z>.5 && point.z>19.99));
-    gl_Position.z-=(outer ? .5 : float(kind))*.000001;
+    gl_Position.z-=(outer ? .5 : float(kind))*.000001*gl_Position.w;
     finish=int(max(0.,-spriteUV.x));
     uv=finish>0 ? vec2(-8.*spriteUV.x+4.,4.) : base+spriteUV;
     coating=-1;
@@ -310,7 +317,8 @@ void main() {
         vec2 axis=angle.xy*front+right*((i&1)==0 ? side : -side);
         vec4 start=project(p+vec3(foot.x*axis,foot.y));
         vec4 end=project(p+vec3(mouth.x*axis,mouth.y));
-        vec2 line=(end.xy-start.xy)/scale;
+        ahead(start,end);
+        vec2 line=(end.xy/end.w-start.xy/start.w)/scale;
         float len=length(line);
         strength=.94*smoothstep(0.,.5,side);
         float t=q.y*.5+.5;
@@ -580,7 +588,7 @@ ${detailGLSL}
 vec3 surfaceLight(vec3 paint, vec3 even, vec3 key, float direct, vec3 lamps) {
     if (known==17) return paint;
     vec4 m=finishes[known-1];
-    vec3 eye=vec3(angle.xy*angle.w,angle.z), n=shadingNormal, p=world*vec3(1.,1.,1.633);
+    vec3 eye=eyeward(world), n=shadingNormal, p=world*vec3(1.,1.,1.633);
     materialDetail(known,p,n,1.-smoothstep(.2,1.,length(fwidth(world))),paint,m);
     vec3 base=toLinear(paint), dim=toLinear(even);
     vec3 sun1=toLinear(even+key)-dim, glow=toLinear(even+lamps)-dim;
@@ -640,7 +648,7 @@ vec3 lightMaterial(vec3 paint, int number) {
                        textureOffset(sunDepth,p,ivec2(0,-1))+textureOffset(sunDepth,p,ivec2(0,1)));
     sunlit=visible;
     vec3 key=normalize(sun*vec3(1.,1.,1.633));
-    vec3 eye=vec3(angle.xy*angle.w,angle.z);
+    vec3 eye=eyeward(world);
     float direct=max(0.,dot(shadingNormal,key))*visible;
     vec3 ambient=vec3(.71,.76,.84)+.055*shadingNormal.z;
     vec3 keyColor=vec3(.36,.29,.19);
@@ -759,7 +767,7 @@ vec3 lightSurface(vec3 paint) { return lightMaterial(paint,0); }
 // bright ceiling strips slide along the ridges as the viewer turns.
 vec3 columnFinish(vec3 paint) {
     float r=length(spindle);
-    vec3 eye=vec3(angle.xy*angle.w,angle.z);
+    vec3 eye=eyeward(world);
     vec3 n=normal;
     bool gilt=finish==257;
     float crest=gilt ? 1. : smoothstep(7.,10.4,r);
@@ -796,7 +804,7 @@ vec3 columnFinish(vec3 paint) {
 // collar. Keep the machining fixed to the pad as the reflections move.
 vec3 liftFinish(vec3 base) {
     float r=length(padXY);
-    vec3 eye=vec3(angle.xy*angle.w,angle.z);
+    vec3 eye=eyeward(world);
     if (finish==-216) {
         vec3 lens=vec3(padXY,sqrt(max(0.,1.-r*r)));
         float glint=pow(max(0.,dot(lens,normalize(eye+normalize(sun)))),48.);
@@ -850,7 +858,7 @@ vec3 bumped(vec3 n, vec3 p, vec2 bump) {
 }
 // Real materials for the enhanced props, in the order of enhanced.js.
 vec3 propSurface(vec3 paint) {
-    vec3 eye=vec3(angle.xy*angle.w,angle.z), n=normalize(smoothed);
+    vec3 eye=eyeward(world), n=normalize(smoothed);
     if (dot(n,eye)<.02) n=normalize(n+eye*(.02-dot(n,eye)));
     // Anchor the pattern to the prop, so a turned copy carries its grain along.
     vec3 p=(world-vec3(floor((world.xy-.01*normal.xy)/24.)*24.+12.,0.))*vec3(1.,1.,1.633);
@@ -938,7 +946,7 @@ ${casinoGLSL}
 // easy to see. Only a slanting view turns them into a mirror.
 uniform float paneAlpha; // The alpha of its material
 vec4 clearPane(vec3 paint) {
-    vec3 eye=vec3(angle.xy*angle.w,angle.z), n=normalize(smoothed);
+    vec3 eye=eyeward(world), n=normalize(smoothed);
     shadingNormal=n;
     pane=.5; // A lamp beside it must not hide what it covers.
     lightSurface(paint); // Finds the sky exposure.
@@ -963,11 +971,11 @@ vec4 propLight(vec3 paint) {
         else`}
         rgb=rgb*1.18+.13*exp(-40.*roll*roll)+.03*sin(world.z*18.);
         // Enhanced screens sit behind curved glass.
-        if (coating>=0) rgb=rgb*1.08+.2*roomMirror(reflect(-vec3(angle.xy*angle.w,angle.z),normalize(smoothed+vec3(0.,0.,.18*sin(world.z*.9)))),.1);
+        if (coating>=0) rgb=rgb*1.08+.2*roomMirror(reflect(-eyeward(world),normalize(smoothed+vec3(0.,0.,.18*sin(world.z*.9)))),.1);
         return vec4(rgb,1.);
     }
     if (effect==2) return vec4(paint*(1.16+.1*sin(t*2.2))+.05,1.);
-    float facing=abs(dot(normal,vec3(angle.xy*angle.w,angle.z)));
+    float facing=abs(dot(normal,eyeward(world)));
     return vec4(paint,.12*facing*(.9+.1*sin(t*2.2)));
 }
 void shade() {
@@ -993,7 +1001,7 @@ void shade() {
     if (metal==4 && !mesh) {
         // The sprite holds one fixed view of the glass, and its clear texels
         // hold filler. Projecting either would smear them over the shell.
-        vec3 eye=vec3(angle.xy*angle.w,angle.z);
+        vec3 eye=eyeward(world);
         vec3 n=normalize(shellNormal);
         if (dot(n,eye)<0.) n=-n;
         shadingNormal=n;
@@ -1097,14 +1105,14 @@ void shade() {
     if (finish>255 && !inked) color=vec4(columnFinish(rgb),1.);
     else color=vec4(lightMaterial(rgb,known),1.);
     if (glazing && cutout==0 && !inked) {
-        float facing=clamp(dot(normal,vec3(angle.xy*angle.w,angle.z)),0.,1.);
+        float facing=clamp(dot(normal,eyeward(world)),0.,1.);
         float rim=pow(1.-facing,3.);
         vec3 sky=vec3(.62,.83,1.);
         vec4 frame=color;
         // Alien tissue lets light through but doesn't reflect the sky.
         if (metal!=3) {
             if (relit) {
-                vec3 ray=reflect(-vec3(angle.xy*angle.w,angle.z),normal);
+                vec3 ray=reflect(-eyeward(world),normal);
                 vec3 environment=mix(roomLight,skyLight,exposure);
                 float horizon=smoothstep(-.28,.32,ray.z);
                 sky=environment*(.46+.68*horizon)+keyLight*pow(max(0.,dot(ray,normalize(sun*vec3(1.,1.,1.633)))),36.);
@@ -1157,10 +1165,10 @@ void main(){
     if (animated && (relit || layered) && passView==0 && !mesh) {
         local=nearbyLight(world,shadingNormal)*(.16+.84*color.rgb)*(sheer ? color.a : 1.);
         // Reflections add to a pane without making it more opaque.
-        if (pane>0. && nearbyCount>0) local=max(local,.58*pane*glassLight(world,shadingNormal,vec3(angle.xy*angle.w,angle.z)));
+        if (pane>0. && nearbyCount>0) local=max(local,.58*pane*glassLight(world,shadingNormal,eyeward(world)));
 #ifdef FIXED_LAMPS
         if (pane>0. && relit && lampRoom.w>0.) {
-            vec3 eye=vec3(angle.xy*angle.w,angle.z);
+            vec3 eye=eyeward(world);
             float rim=pow(1.-abs(dot(shadingNormal,eye)),3.);
             local+=(.3+.7*rim)*pane*lampRoom.w*lampMirror(world,reflect(-eye,shadingNormal));
         }
@@ -1189,12 +1197,13 @@ void main(){
 }`;
 
 // Rebuild the world point under a composite pixel from the scene depth.
-// This inverts project() above, including its 1/6000 depth scale.
+// This inverts project() above, including its depth.
 const viewMath = `
+${lensGLSL}
 uniform vec2 scale, pan, viewport;
 vec3 toWorld(vec2 frag, float d, out float near) {
-    vec2 s=((frag/viewport)*2.-1.-pan)/scale;
-    float z=-6000.*(2.*d-1.);
+    float z=nearness(2.*d-1.);
+    vec2 s=(((frag/viewport)*2.-1.)*(optics.y==0. ? 1. : optics.x-z)-pan)/scale;
     near=z*angle.w-s.y*angle.z;
     float h=z*angle.z+s.y*angle.w;
     vec2 xy=near*angle.xy+s.x*vec2(angle.y,-angle.x);
@@ -1204,7 +1213,7 @@ vec4 toClip(vec3 p) {
     vec3 v=(p-center)*vec3(1.41421356,1.41421356,2.30940108);
     float depth=dot(v.xy,angle.xy);
     vec2 screen=vec2(dot(v.xy,vec2(angle.y,-angle.x)),v.z*angle.w-depth*angle.z);
-    return vec4(screen*scale+pan,-(depth*angle.w+v.z*angle.z)/6000.,1.);
+    return throughLens(screen*scale+pan,depth*angle.w+v.z*angle.z);
 }`;
 
 const fullScreen = `#version 300 es
@@ -1218,6 +1227,7 @@ precision highp float;
 ${nearbyGLSL}
 uniform vec4 angle;
 uniform vec3 center;
+${eyeGLSL}
 ${viewMath}
 ${weatherNoise}
 uniform highp sampler2D image, normals, sceneDepth;
@@ -1272,7 +1282,7 @@ void main() {
     if (weather && n4!=vec4(0.)) {
         vec3 n=octDecode(n4.rg);
         float sky=n4.b, mirror=n4.a;
-        vec3 eye=vec3(angle.xy*angle.w,angle.z);
+        vec3 eye=eyeward(world);
         if (rain>0. && sky>0.) {
             if (n.z>.7) {
                 vec2 push=ripples(world.xy,time);
@@ -1303,11 +1313,11 @@ void main() {
                 if (i>=steps) break;
                 vec3 p=world+ray*stride*float(i+1)*(1.+.12*float(i));
                 vec4 clip=toClip(p);
-                vec2 st=clip.xy*.5+.5;
+                vec2 st=clip.xy/clip.w*.5+.5;
                 if (any(lessThan(st,vec2(0.))) || any(greaterThan(st,vec2(1.)))) break;
                 ivec2 probe=ivec2(st*viewport);
                 float scene=texelFetch(sceneDepth,probe,0).r;
-                if (clip.z*.5+.5>scene+.00002 && texelFetch(image,probe,0).a>0.) {
+                if (clip.z/clip.w*.5+.5>scene+.00002 && texelFetch(image,probe,0).a>0.) {
                     hit=texelFetch(image,probe,0).rgb;
                     break;
                 }
@@ -1340,7 +1350,7 @@ void main() {
     color.rgb=fxSurface(rgb,c.rgb,world,normal)+nearbyLight(world,normal)*(.16+.84*c.rgb);
 #ifdef SURFACES
     vec4 m=texelFetch(traits,px,0);
-    if (m.a>.5 && nearbyCount>0) color.rgb=toDisplay(toLinear(color.rgb)+(1.-min(1.,1.6*fxBurnt))*nearbySheen(world,normal,vec3(angle.xy*angle.w,angle.z),toLinear(c.rgb),vec4(1.-m.x,m.yz,0.)));
+    if (m.a>.5 && nearbyCount>0) color.rgb=toDisplay(toLinear(color.rgb)+(1.-min(1.,1.6*fxBurnt))*nearbySheen(world,normal,eyeward(world),toLinear(c.rgb),vec4(1.-m.x,m.yz,0.)));
 #endif
 }`;
 
@@ -1374,11 +1384,12 @@ void main() {
         float z=mix(top,ground,t/.88);
         vec3 tip=vec3(xy-wind*(z-ground),z), tail=tip+vec3(wind,1.)*10.;
         vec4 a=toClip(tip), b=toClip(tail);
-        vec2 line=(b.xy-a.xy)/pixel;
+        ahead(a,b);
+        vec2 line=(b.xy/b.w-a.xy/a.w)/pixel;
         float along=q.y*.5+.5;
         roofProbe=skySpace(vec3(mix(tip.xy,tail.xy,along),cut));
         gl_Position=mix(a,b,along);
-        gl_Position.xy+=pixel*vec2(-line.y,line.x)/max(.01,length(line))*q.x*.9;
+        gl_Position.xy+=pixel*vec2(-line.y,line.x)/max(.01,length(line))*q.x*.9*gl_Position.w;
         fade=.32+.3*h1(id+.5);
     } else {
         float s=(t-.88)/.12;
@@ -1435,10 +1446,11 @@ void main() {
     int corner=int[6](0,1,2,2,1,3)[gl_VertexID%6];
     q=vec2(corner&1,corner>>1)*2.-1.;
     vec4 a=toClip(from), b=toClip(to);
-    vec2 line=(b.xy-a.xy)/pixel;
+    ahead(a,b);
+    vec2 line=(b.xy/b.w-a.xy/a.w)/pixel;
     float len=max(.01,length(line));
     gl_Position=mix(a,b,q.y*.5+.5);
-    gl_Position.xy+=pixel*(vec2(-line.y,line.x)/len*q.x+line/len*q.y*.5)*style.x;
+    gl_Position.xy+=pixel*(vec2(-line.y,line.x)/len*q.x+line/len*q.y*.5)*style.x*gl_Position.w;
     power=style.y;
 }`;
 
@@ -1792,7 +1804,7 @@ export function renderer(canvas) {
         gl.linkProgram(program);
         if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
         const uniforms = {program};
-        for (const name of ['angle','pan','scale','center','floors','walls','classic','decal','frames','casting','sunDepth','mesh','glazing','liftColor','phase','metal','shell','layer','overhead',...names]) {
+        for (const name of ['angle','pan','scale','center','optics','eyeAt','floors','walls','classic','decal','frames','casting','sunDepth','mesh','glazing','liftColor','phase','metal','shell','layer','overhead',...names]) {
             uniforms[name] = gl.getUniformLocation(program, name);
         }
         return uniforms;
@@ -2514,14 +2526,16 @@ export function renderer(canvas) {
     // the tallest exposed point near a random spot in view, then arcs that
     // crawl over the struck roof. Craft hulls arc on their own.
     const storm = {next: 0, strike: null, hullArc: null, hullNext: 0};
+    const chance = () => (window.chance ?? Math.random)();
+    window.calm = () => Object.assign(storm, {next: 0, strike: null, hullArc: null, hullNext: 0});
     function jagged(out, a, b, pieces, spread, width, power) {
         let p = a;
         const dx = b[0]-a[0], dy = b[1]-a[1], dz = b[2]-a[2];
         const length = Math.hypot(dx, dy, dz);
         for (let i = 1; i <= pieces; i++) {
             const t = i/pieces, wobble = i === pieces ? 0 : spread*length/pieces;
-            const q = [a[0]+dx*t+(Math.random()-.5)*wobble*2, a[1]+dy*t+(Math.random()-.5)*wobble*2,
-                       a[2]+dz*t+(Math.random()-.5)*wobble*.6];
+            const q = [a[0]+dx*t+(chance()-.5)*wobble*2, a[1]+dy*t+(chance()-.5)*wobble*2,
+                       a[2]+dz*t+(chance()-.5)*wobble*.6];
             out.push([p, q, width, power]);
             p = q;
         }
@@ -2529,12 +2543,12 @@ export function renderer(canvas) {
     }
     function surfacePoint(tile) {
         const w = map.size[0];
-        return [(tile%w+.2+.6*Math.random())*24, (Math.floor(tile/w)+.2+.6*Math.random())*24, tops[tile]];
+        return [(tile%w+.2+.6*chance())*24, (Math.floor(tile/w)+.2+.6*chance())*24, tops[tile]];
     }
     function nearbyPoint(tile, reach) {
         const [w, h] = map.size;
-        const x = Math.min(w-1, Math.max(0, tile%w+Math.round((Math.random()-.5)*2*reach)));
-        const y = Math.min(h-1, Math.max(0, Math.floor(tile/w)+Math.round((Math.random()-.5)*2*reach)));
+        const x = Math.min(w-1, Math.max(0, tile%w+Math.round((chance()-.5)*2*reach)));
+        const y = Math.min(h-1, Math.max(0, Math.floor(tile/w)+Math.round((chance()-.5)*2*reach)));
         return surfacePoint(x+y*w);
     }
     function strikeAt(area, rig, now, ceiling) {
@@ -2543,18 +2557,18 @@ export function renderer(canvas) {
         // Lightning favours the tallest of a few candidate spots in view,
         // skipping roofs that the floor cutaway hides.
         for (let i = 0; i < 24; i++) {
-            const x = Math.floor((area[0]+Math.random()*(area[2]-area[0]))/24);
-            const y = Math.floor((area[1]+Math.random()*(area[3]-area[1]))/24);
+            const x = Math.floor((area[0]+chance()*(area[2]-area[0]))/24);
+            const y = Math.floor((area[1]+chance()*(area[3]-area[1]))/24);
             const tile = Math.min(map.size[0]-1, Math.max(0, x))+Math.min(map.size[1]-1, Math.max(0, y))*w;
             if (tops[tile] <= ceiling && (best < 0 || tops[tile] > tops[best])) best = tile;
         }
         if (best < 0) return;
         const target = surfacePoint(best), cloud = map.size[2]*20+340;
-        const start = [target[0]+(Math.random()-.5)*160, target[1]+(Math.random()-.5)*160, cloud];
+        const start = [target[0]+(chance()-.5)*160, target[1]+(chance()-.5)*160, cloud];
         const channel = jagged([], start, target, 26, .45, 7, 1);
         for (let b = 0; b < 3; b++) {
-            const [from] = channel[6+Math.floor(Math.random()*14)];
-            const end = [from[0]+(Math.random()-.5)*130, from[1]+(Math.random()-.5)*130, from[2]-60-Math.random()*90];
+            const [from] = channel[6+Math.floor(chance()*14)];
+            const end = [from[0]+(chance()-.5)*130, from[1]+(chance()-.5)*130, from[2]-60-chance()*90];
             jagged(channel, from, end, 9, .5, 3.5, .55);
         }
         // Indoors the storm is outside the walls: no channel, only a
@@ -2590,7 +2604,7 @@ export function renderer(canvas) {
                 if (!storm.next) storm.next = now+1500;
                 if (now >= storm.next) {
                     strikeAt(area, rig, now, ceiling);
-                    storm.next = now+5500+Math.random()*8000;
+                    storm.next = now+5500+chance()*8000;
                 }
                 const strike = storm.strike;
                 if (strike) {
@@ -2602,7 +2616,7 @@ export function renderer(canvas) {
                             strike.crawl = now;
                             strike.arcs = [];
                             for (let i = 0; i < 3; i++)
-                                jagged(strike.arcs, strike.target, nearbyPoint(strike.tile, 1.2), 6, .6, 2.4, .5+.5*Math.random());
+                                jagged(strike.arcs, strike.target, nearbyPoint(strike.tile, 1.2), 6, .6, 2.4, .5+.5*chance());
                         }
                         const fade = 1-(age-120)/1380;
                         for (const s of strike.arcs) segments.push([s[0], s[1], s[2], s[3]*fade]);
@@ -2617,26 +2631,36 @@ export function renderer(canvas) {
         if (rig.arcs && hull.length && now !== null) {
             const shown = hull.filter(i => tops[i] <= ceiling);
             if (now >= storm.hullNext && shown.length) {
-                const tile = shown[Math.floor(Math.random()*shown.length)];
-                storm.hullArc = {tile, from: surfacePoint(tile), start: now, life: 280+Math.random()*420};
-                storm.hullNext = now+900+Math.random()*2200;
+                const tile = shown[Math.floor(chance()*shown.length)];
+                storm.hullArc = {tile, from: surfacePoint(tile), start: now, life: 280+chance()*420};
+                storm.hullNext = now+900+chance()*2200;
             }
             const arc = storm.hullArc;
             if (arc && now-arc.start < arc.life) {
                 if (!arc.shape || now-arc.shaped > 55) {
                     arc.shaped = now;
-                    arc.shape = jagged([], arc.from, nearbyPoint(arc.tile, 1.5), 7, .7, 2.6, .7+.3*Math.random());
+                    arc.shape = jagged([], arc.from, nearbyPoint(arc.tile, 1.5), 7, .7, 2.6, .7+.3*chance());
                 }
                 for (const s of arc.shape) segments.push(s);
-                if (!flash || flash[3] < .25) flash = [...arc.from, .22*(.6+.4*Math.random())];
+                if (!flash || flash[3] < .25) flash = [...arc.from, .22*(.6+.4*chance())];
             }
         }
         return {segments, flash};
     }
 
+    // At eye level the camera stands at one point, `eye` units toward the viewer
+    // from the map's middle, and `zoom` is how many pixels a unit takes one away.
+    function eyeOf({yaw, pitch, zoom, x, y, eye}) {
+        if (!eye) return null;
+        const cos = Math.cos(yaw), sin = Math.sin(yaw), tilt = Math.sin(pitch), rise = Math.cos(pitch);
+        const side = -x/zoom, up = y/zoom, ahead = eye*rise-up*tilt;
+        return [map.size[0]*12+(ahead*cos+side*sin)/Math.SQRT2, map.size[1]*12+(ahead*sin-side*cos)/Math.SQRT2, map.size[2]*10+(eye*tilt+up*rise)/(RISE*Math.SQRT2)];
+    }
+
     // World rectangle under the screen, for placing rain near the camera.
     function visibleArea(camera, w, h) {
-        const {yaw, pitch, zoom, x, y} = camera;
+        const {yaw, pitch, zoom, x, y} = camera, eye = eyeOf(camera);
+        if (eye) return [0, 1, 2, 3].map(i => Math.max(0, Math.min(map.size[i&1]*24, eye[i&1]+(i<2 ? -1 : 1)*240)));
         const cos = Math.cos(yaw), sin = Math.sin(yaw), tilt = Math.max(.05, Math.sin(pitch)), rise = Math.cos(pitch);
         const xs = [], ys = [];
         for (const px of [0, w]) for (const py of [0, h]) for (const z of [0, map.size[2]*20]) {
@@ -2652,11 +2676,12 @@ export function renderer(canvas) {
 
     // Enhanced lamps and screens light the room. The shaders take eight lights,
     // so the ones nearest the middle of the view win and fade in on the way.
-    function glowsNear({yaw,pitch,zoom,x,y,level,solo}) {
+    function glowsNear(camera) {
         if (!map.glows?.length) return [];
+        const {yaw,pitch,zoom,x,y,level,solo}=camera, eye=eyeOf(camera);
         const cos=Math.cos(yaw), sin=Math.sin(yaw), tilt=Math.max(.05,Math.sin(pitch));
         const rise=((level-.7)*20-map.size[2]*10)*2.30940108, a=(rise*Math.cos(pitch)-y/zoom)/tilt, b=-x/zoom;
-        const u=(a*cos+b*sin)/Math.SQRT2+map.size[0]*12, v=(a*sin-b*cos)/Math.SQRT2+map.size[1]*12;
+        const u=eye ? eye[0]-60*cos : (a*cos+b*sin)/Math.SQRT2+map.size[0]*12, v=eye ? eye[1]-60*sin : (a*sin-b*cos)/Math.SQRT2+map.size[1]*12;
         const list=map.glows.filter(({cell})=>cells[cell+2]<level && (!solo || cells[cell+2]===level-1))
             .map(g=>({...g,far:Math.hypot(g.position[0]-u,g.position[1]-v)+(level-1-cells[g.cell+2])*60})).sort((p,q)=>p.far-q.far);
         const edge=list[8]?.far ?? Infinity;
@@ -2687,7 +2712,8 @@ export function renderer(canvas) {
         // Phones and tablets keep about 2.2 million shaded pixels. That is
         // full resolution on an iPhone and close to it on an iPad.
         // Rays cost by the pixel. A large screen gets a coarser picture instead.
-        const traced = !!trial?.path?.on && mode === 'model' && !!camera.lit && !camera.pass;
+        const eye = eyeOf(camera);
+        const traced = !!trial?.path?.on && !eye && mode === 'model' && !!camera.lit && !camera.pass;
         const ratio = Math.min(devicePixelRatio, 2, traced ? Math.sqrt(1100000/(w*h)) : 2, window.touchGPU ? Math.sqrt(2200000/(w*h)) : 2);
         if (canvas.width !== Math.round(w*ratio) || canvas.height !== Math.round(h*ratio)) {
             canvas.width = Math.round(w*ratio);
@@ -2707,6 +2733,7 @@ export function renderer(canvas) {
         function visible({z,offset,copies,top,effect}) {
             const bottom=solo ? level-1 : z, end=Math.min(level,top ?? z+1);
             if (z>=level || bottom>=end) return false;
+            if (eye) return true;
             const center=top || effect==='shaft' ? 1 : .5;
             for (let i=offset/2;i<offset/2+4*copies;i+=4) {
                 if (cells[i+2]!==z) continue;
@@ -2732,8 +2759,10 @@ export function renderer(canvas) {
         const animate=time!=null && (live && (raining || (rig.storm && camera.storm) || rig.bio) ||
             close && (emit || moving.some(b=>b.motion.kind!=='clear' && visible(b)) || glass.some(b=>(cells[b.offset/2+3]&4) && visible(b))));
         const spill=camera.spill && emit ? camera.spill : 0;
-        const glow = camera.glow ?? 1, size = zoom*ratio*Math.SQRT2;
-        const view=[w,h,ratio,yaw,pitch,zoom,x,y,level,solo,walls,cut,!!spill,mode,lit,camera.profile,rig.night,wet,pass,glow,lab?.state.undither,lab?.state.mask].join(':');
+        const glow = camera.glow ?? 1, size = zoom*ratio*Math.SQRT2/(eye ? 68 : 1);
+        const at = 3, far = 6000, optics = eye ? [camera.eye, (far+at)/(far-at), -2*far*at/(far-at), at] : [0,0,0,0];
+        const eyeAt = eye ? [eye[0], eye[1], eye[2]*RISE, 1] : [0,0,0,0];
+        const view=[w,h,ratio,yaw,pitch,zoom,x,y,camera.eye,level,solo,walls,cut,!!spill,mode,lit,camera.profile,rig.night,wet,pass,glow,lab?.state.undither,lab?.state.mask].join(':');
         const reuse=view===savedView;
         const phase=time!=null && animate ? time%2000/2000 : .28;
         const pulse=.5-.5*Math.cos(phase*2*Math.PI);
@@ -2741,6 +2770,8 @@ export function renderer(canvas) {
         gl.viewport(0, 0, canvas.width, canvas.height);
         function cameraView(pass) {
             gl.uniform4f(pass.angle, cos, sin, tilt, rise);
+            gl.uniform4fv(pass.optics, optics);
+            gl.uniform4fv(pass.eyeAt, eyeAt);
             gl.uniform2f(pass.scale, 2*zoom/w, 2*zoom/h);
             gl.uniform2f(pass.pan, 2*x/w, -2*y/h);
             setView(pass, level, solo, walls);
@@ -2862,7 +2893,7 @@ export function renderer(canvas) {
         if (sky.flash && rig.arcs && !storm.strike) gl.uniform3f(composite.flashColor, .55, .85, 1);
         gl.uniform2fv(composite.fog, rig.haze);
         // Depth of the map's nearest corner: fog grows with distance from it.
-        const front = 12*Math.SQRT2*(map.size[0]*Math.abs(cos)+map.size[1]*Math.abs(sin));
+        const front = eye ? camera.eye : 12*Math.SQRT2*(map.size[0]*Math.abs(cos)+map.size[1]*Math.abs(sin));
         gl.uniform1f(composite.front, front);
         if (spill) {
             const power=1.6*spill*(.8+.5*pulse);
@@ -2879,7 +2910,7 @@ export function renderer(canvas) {
         gl.scissor(cut, 0, canvas.width-cut, canvas.height);
         // Let the glass depth-test against actors and debris as well as scenery.
         const lampLit = live && lamps.length ? at => lampsOn(at, sceneLight, Math.min(1, glow)) : null;
-        const fxView = {units, sceneLight, lampLit, spots: [], mirror: drawn ? trial.path.mirror : null, rig: shown, hazy: live, front, angle:[cos,sin,tilt,rise], scale:[2*zoom/w,2*zoom/h], pan:[2*x/w,-2*y/h],
+        const fxView = {units, sceneLight, lampLit, spots: [], mirror: drawn ? trial.path.mirror : null, rig: shown, hazy: live, front, angle:[cos,sin,tilt,rise], optics, eye:eye && eyeAt.slice(0,3), scale:[2*zoom/w,2*zoom/h], pan:[2*x/w,-2*y/h],
             viewport:[w,h], center:[map.size[0]*12,map.size[1]*12,map.size[2]*10]};
         if (battle) fx.opaque(battle, fxView);
         const parade = !pass && units && units.parade(fxView, time);

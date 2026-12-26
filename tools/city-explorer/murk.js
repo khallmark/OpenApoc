@@ -119,7 +119,7 @@ function drawMurk(moving){
  gl.activeTexture(gl.TEXTURE12);gl.bindTexture(gl.TEXTURE_2D,targets[2]);
  gl.activeTexture(gl.TEXTURE0);
  gl.uniform1i(loc('depthMap'),12);gl.uniform1i(loc('cloudMap'),13);gl.uniform1i(loc('bounce'),9);
- gl.uniform1f(loc('time'),calm.matches?40:performance.now()/1000);
+ gl.uniform1f(loc('time'),calm.matches?40:window.sceneTime()/1000);
  gl.uniform1f(loc('night'),sceneLight.night);
  // The gap opens and closes within a second. Another site starts its own.
  const now=performance.now(),step=calm.matches?1:(now-murkTime)/900;murkTime=now;

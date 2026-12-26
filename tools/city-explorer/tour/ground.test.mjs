@@ -3,14 +3,22 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {begin} from '../audit/tour.mjs';
 import {launch,serve} from '../audit/browser.mjs';
+import {arsenal} from '../ground/arsenal.js';
+import {CRAFT} from '../playground/city.js';
+import {plan} from './plan.js';
 
-const tour=JSON.parse(readFileSync(new URL('./showcase.json',import.meta.url)));
+const read=file=>JSON.parse(readFileSync(new URL(file,import.meta.url)));
 
-test('the tour visits all ten alien buildings once, before the battles',()=>{
-    const quiet=tour.scenes.filter(shot=>shot.view==='battle'&&!shot.stage).map(shot=>shot.map.slice(0,2));
-    assert.deepEqual(quiet.filter(id=>id>='39'&&id<='48').sort(),['39','40','41','42','43','44','45','46','47','48']);
-    assert.equal(new Set(tour.scenes.map(shot=>shot.id)).size,tour.scenes.length);
-    assert.ok(tour.scenes.findIndex(shot=>shot.stage)>=tour.scenes.findLastIndex(shot=>!shot.stage));
+test('the tour visits every map at three scales, then uses every weapon and device',()=>{
+    const {sets}=read('../_site/ground/catalog.json'),{scenes}=plan(read('./showcase.json'),sets);
+    assert.equal(new Set(scenes.map(shot=>shot.id)).size,scenes.length);
+    const fights=shot=>shot.chapter==='Battles',quiet=scenes.filter(shot=>!fights(shot)),maps=quiet.filter(shot=>shot.view==='battle');
+    assert.deepEqual(maps.map(shot=>shot.map).sort(),sets.map(set=>set.id).sort());
+    for(const shot of maps)assert.deepEqual(shot.camera.keys.map(key=>key.frame),['wide','battle','eye'],shot.id);
+    assert.deepEqual([...new Set(quiet.filter(shot=>shot.view==='city').map(shot=>shot.map))],[1,2,3,4,5,'alien']);
+    assert.ok(scenes.findIndex(fights)>scenes.findLastIndex(shot=>!fights(shot)),'battles come last');
+    assert.deepEqual(scenes.flatMap(shot=>shot.arsenal??[]).map(({id})=>id).sort(),Object.keys(arsenal).sort());
+    assert.deepEqual(scenes.filter(shot=>shot.craft).map(shot=>shot.craft.item).sort(),[...new Set(Object.values(CRAFT).flatMap(({weapons,devices})=>[...weapons,...devices]))].sort());
 });
 
 // The rest runs in Chromium on the built site.
@@ -48,7 +56,7 @@ test('a skipped map never appears, and Leave returns to the starting map',{timeo
         for(const key of ['yaw','pitch','x','y','zoom'])assert.ok(Math.abs(end[key]-start[key])<.01,`${key}: ${end[key]} and ${start[key]}`);
 
         // Skip away from a map while it is still on its way.
-        await begin(page,server.url,{shot:'sleep',query:'mode=mesh'});
+        await begin(page,server.url,{shot:'43sleep',query:'mode=mesh'});
         await page.run(`(()=>{
             const real=window.fetch;window.shown=new Set();window.held=0;
             window.fetch=async(...args)=>{
@@ -63,11 +71,11 @@ test('a skipped map never appears, and Leave returns to the starting map',{timeo
         assert.equal(await page.run('tour.player.ready'),false,'the clock waits for the map');
         assert.equal(await page.run('tour.player.tick'),0);
         await press(page,'ArrowRight');
-        await until(page,`tour.player.scene.id==='farm' && tour.player.ready`,'the next map');
+        await until(page,`tour.player.scene.id==='45farm' && tour.player.ready`,'the next map');
         await page.run('release()');
         await new Promise(done=>setTimeout(done,1500));
         const now=await page.run(`({map:document.querySelector('#tileset').value,shown:[...shown],shot:tour.player.scene.id,mode:groundFx.camera.mode})`);
-        assert.deepEqual([now.map,now.shot,now.mode],['45FARM','farm',start.mode]);
+        assert.deepEqual([now.map,now.shot,now.mode],['45FARM','45farm',start.mode]);
         assert.equal(now.shown.length,2,`only the first and last maps were shown: ${now.shown}`);
         assert.deepEqual(page.errors,[]);
     }finally{await page.close();server.close()}
@@ -76,7 +84,7 @@ test('a skipped map never appears, and Leave returns to the starting map',{timeo
 test('a paused shot stays framed when the window changes size',{timeout:600000},async()=>{
     const server=await serve('build/audit'),page=await open();
     try{
-        await begin(page,server.url,{shot:'police',query:'mode=mesh'});
+        await begin(page,server.url,{shot:'02police',query:'mode=mesh'});
         await page.run('tour.pause()');
         await page.send('Emulation.setDeviceMetricsOverride',{width:800,height:620,deviceScaleFactor:1,mobile:false});
         await until(page,'innerHeight===620','the new size');

@@ -213,11 +213,12 @@ export async function openUnits(gl, redraw) {
     // The view has no perspective, so all copies of a model share its level of detail.
     let size = Infinity;
     const draw = (model, place, cloak) => pen.draw(model, place, size, model.held ??= new WeakMap(), cloak);
-    function light({rig, hazy, front, angle, scale, pan, center, sceneLight = groundLight(rig, RISE, [])}) {
+    function light({rig, hazy, front, angle, scale, pan, center, optics = [0,0,0,0], eye, sceneLight = groundLight(rig, RISE, [])}) {
         const [cos, sin, tilt, rise] = angle;
-        size = scale[0]*gl.drawingBufferWidth/Math.SQRT2;
+        // At eye level a figure two tiles away decides.
+        size = scale[0]*gl.drawingBufferWidth/Math.SQRT2/(eye ? 68 : 1);
         pen.use({angle, scale, pan, center, room: rig.room, open: rig.sky, key: rig.key, fog: rig.fog, haze: hazy ? rig.haze[0] : 0, front,
-            sceneLight, ortho: true, eye: [cos*rise, sin*rise, tilt]});
+            sceneLight, optics, ortho: !eye, eye: eye ?? [cos*rise, sin*rise, tilt]});
     }
 
     function stance(person, u) {

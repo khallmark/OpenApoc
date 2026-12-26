@@ -48,7 +48,7 @@ style.textContent=`
  #topbar.lit #study{display:flex}
  #topbar.lit #light{background:#1d354a}
 }
-@media(max-width:760px){
+@media(max-width:770px){
  #topbar .row{gap:5px}
  #topbar .row>*{width:100%}
  #topbar #places a{flex:1 1 auto;justify-content:center;padding:0 6px}

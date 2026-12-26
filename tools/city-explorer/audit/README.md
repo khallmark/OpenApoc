@@ -128,8 +128,8 @@ slow machine gives the same answer as a fast one.
 
 ```sh
 node audit/tour.mjs check                    # every shot; name shots to limit it
-node audit/tour.mjs sheet before             # three stamped photographs a shot
-node audit/tour.mjs sheet after
+node audit/tour.mjs sheet before mode=3d     # three stamped photographs a shot
+node audit/tour.mjs sheet after mode=3d      # shots can be named here, too
 node audit/tour.mjs compare before after     # one page, one row per shot
 ```
 
@@ -137,3 +137,10 @@ node audit/tour.mjs compare before after     # one page, one row per shot
 day in Mesh. The camera, events and poses must match at every tenth of a second.
 In `compare`, a changed stamp is a settings reset, an empty row a skipped shot,
 and a red frame a picture that changed.
+
+To check a batch of merges, build `_site` before it and make one sheet, then
+build again after it and make the other. `sheet` also fails if a shot is passed
+over or the page reports an error. The whole tour takes well over an hour in a
+software renderer, so name the shots a change touches, such as
+`sheet after mode=3d 02police thrown-1 gate`. The addresses of the tour hold
+their names, as in `?tour=02police`.

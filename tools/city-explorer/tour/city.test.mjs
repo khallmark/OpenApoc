@@ -81,7 +81,10 @@ test('the city tour plays, pauses, skips, replays and leaves',{timeout:900000},a
         await shot('novice-garden');
         // Let the clock, not Skip, carry the tour into the next city.
         await page.run('tour.player.tick=tour.player.scene.ticks-1');
-        await shot('police');
+        await shot('city-2');
+        // The list of shots goes anywhere, here to a battle map.
+        await leave(`{const list=document.querySelector('#tour select');list.value=[...list.options].findIndex(o=>o.textContent.startsWith('Police'));list.dispatchEvent(new Event('change',{bubbles:true}))}`);
+        await shot('02police');
         const carried=await page.run(`({playing:tour.player.playing,...Object.fromEntries(['mode','hour','weather'].map(key=>[key,new URLSearchParams(location.search).get(key)]))})`);
         assert.deepEqual(carried,{playing:true,mode:'filled',hour:'9.5',weather:'0'},'the battle maps keep a choice made during the tour');
         await until(`document.querySelector('#tourNote').textContent.includes('Filled')`,'the note about Filled');

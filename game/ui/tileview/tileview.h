@@ -87,6 +87,8 @@ class TileView : public Stage, public TileTransform
 	// The next stretch of this line, from 0 to 1, without the models that have faded.
 	std::pair<float, float> solid(Vec3<double> start, Vec3<double> way, double from,
 	                              double to) const;
+	// Put the camera where the Demo tour wants it. Call it right before drawing.
+	void followTour();
 	// The camera in voxels, centered on the middle of the screen at this height.
 	CityCamera sceneCamera(float z) const;
 	void drawIsometric(Renderer &renderer, TileObject &object, Vec2<float> position, bool visible,

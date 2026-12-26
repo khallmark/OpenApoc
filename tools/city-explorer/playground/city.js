@@ -48,7 +48,7 @@ const SD = words('SD Standard · SD Deluxe · SD Sports · SD Turbo · SD Elite 
 const METRO = words('Metro Roadhog · Metro Roadgrav · Metro Turbograv · Metro Powergrav · Metro Multipower Plus');
 const SHIPS = words('Small Disruption Shield · Large Disruption Shield · Cloaking Field · Teleporter · Dimension Shifter');
 const BOTH = words('Missile Evasion Matrix · Light Weapons Control · Medium Weapons Control · Heavy Weapons Control · Advanced Control System · Cargo Module · Passenger Module · Bio-Transport Module');
-const CRAFT = {
+export const CRAFT = {
     hawk:{name:'Hawk Air Warrior', weapons:[...AIR,...ALIEN], engines:SD, devices:[...SHIPS,...BOTH], engine:'SD Elite'},
     valk:{name:'Valkyrie Interceptor', weapons:['Lancer 7000 Laser Gun',...AIR.filter(n=>!n.startsWith('Lancer')),...ALIEN], engines:SD, devices:[...SHIPS,...BOTH], engine:'SD Turbo'},
     scout:{name:'Alien Scout', weapons:ALIEN, engines:[], devices:SHIPS},

@@ -1,3 +1,7 @@
+// What moves by itself reads the time and its luck here. The Demo tour sets both,
+// so that rain, water and lightning are the same in every run.
+window.sceneTime=(now=performance.now())=>window.sceneClock??now;
+window.chance=Math.random;
 window.touchGPU=matchMedia('(any-pointer: coarse)').matches || navigator.maxTouchPoints>1;
 // After GPU eviction, only the foreground viewer should rebuild its scene.
 window.recoverViewer=(canvas,message,reload=()=>location.reload())=>{
@@ -76,7 +80,7 @@ function lightning(x,y){
  function branch(x,y,dx,dy,depth){
   path.moveTo(x,y);
   for(let i=0;i<16;i++){
-   x+=dx/16+dy*(Math.random()-.5)*.095;y+=dy/16;
+   x+=dx/16+dy*(window.chance()-.5)*.095;y+=dy/16;
    path.lineTo(x,y);
    if(depth && (i===4 || i===10)){
     branch(x,y,dy*(i===4?.28:-.24),dy*.32,depth-1);
@@ -84,7 +88,7 @@ function lightning(x,y){
    }
   }
  }
- branch(x,y,(Math.random()-.5)*y,-y,2);
+ branch(x,y,(window.chance()-.5)*y,-y,2);
  return path;
 }
 function thunder(audio,delay,deep){
@@ -130,15 +134,17 @@ window.study=(city,refresh,stormFrame,saved,openLab)=>{
   if(next)stormFrame(null,0,-1,0);
   sound?.stop();sound=null;next=0;paintStrike=null;
  }
+ if(city)window.calm=stopStorm;
  function drops(time){
   if(!still.matches)animation=requestAnimationFrame(drops);
+  time=window.sceneTime(time);
   if(time-last<(window.touchGPU?32:16) && time>last)return;
   last=time;
   const ctx=paintRain(time);
   if(storm.getAttribute('aria-pressed')!=='true' || document.hidden)return;
   const newStrike=time>=next;
   if(newStrike){
-   started=time;next=time+7000+Math.random()*8000;
+   started=time;next=time+7000+window.chance()*8000;
    if(audio)sound=thunder(audio);
   }
   const age=still.matches?0:Math.max(0,time-started),power=still.matches?.6:age<90?1:age<1050?Math.exp(-(age-90)/285):0;

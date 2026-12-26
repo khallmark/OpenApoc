@@ -12,6 +12,7 @@
 #include "game/state/tilemap/collision.h"
 #include "game/state/tilemap/tileobject_vehicle.h"
 #include "game/ui/tileview/tileplugin.h"
+#include "game/ui/tileview/tour.h"
 #include <algorithm>
 #include <cmath>
 #include <glm/glm.hpp>
@@ -392,6 +393,17 @@ void TileView::applyScrolling()
 	}
 
 	this->setScreenCenterTile(newPos);
+}
+
+void TileView::followTour()
+{
+	if (!Tour::running())
+		return;
+	const auto pose = Tour::pose(dpySize, map.size, sceneTile);
+	orbit.yaw = pose.yaw;
+	orbit.pitch = pose.pitch;
+	orbit.scale = pose.scale;
+	centerPos = pose.center;
 }
 
 CityCamera TileView::sceneCamera(float z) const

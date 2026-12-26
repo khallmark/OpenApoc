@@ -44,18 +44,23 @@
 				<size width="300" height="32"/>
 				<font>smalfont</font>
 			</textbutton> -->
-			<textbutton id="BUTTON_CREDITS" text="Credits">
+			<textbutton id="BUTTON_DEMO" text="Demo">
 				<position x="centre" y="300"/>
 				<size width="300" height="32"/>
 				<font>smalfont</font>
 			</textbutton>
-			<textbutton id="BUTTON_QUIT" text="Quit">
+			<textbutton id="BUTTON_CREDITS" text="Credits">
 				<position x="centre" y="340"/>
 				<size width="300" height="32"/>
 				<font>smalfont</font>
 			</textbutton>
+			<textbutton id="BUTTON_QUIT" text="Quit">
+				<position x="centre" y="380"/>
+				<size width="300" height="32"/>
+				<font>smalfont</font>
+			</textbutton>
 			<textbutton id="BUTTON_DEBUG" text="Debug Menu" visible="N">
-				<position x="centre" y="390"/>
+				<position x="centre" y="430"/>
 				<size width="300" height="32"/>
 				<font>smalfont</font>
 			</textbutton>
