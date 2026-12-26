@@ -248,6 +248,13 @@ vec3 ruin(vec3 n,float pixel){
  vec3 rust=mix(vec3(.27,.145,.085),vec3(.16,.095,.065),grit);
  if(up>15.)return vec3(.085,.075,.065)+.05*rust;
  vec3 body;
+ if(paint>3.5){
+  // What was left on the streets: burnt out, white, grey, red, blue or yellow. Glass above 4.
+  if(paint<4.5)return mix(vec3(.10,.085,.075),rust,.35+.65*smoothstep(.35,.7,rot))*(.8+.4*grit);
+  body=paint<5.5?vec3(.52,.52,.49):paint<6.5?vec3(.27,.28,.29):paint<7.5?vec3(.42,.12,.09):paint<8.5?vec3(.13,.21,.34):vec3(.50,.37,.10);
+  body=mix(body,vec3(.045,.05,.055),step(abs(up-5.5),1.)*sharp);
+  return mix(body*(.72+.3*grit),mix(rust,vec3(.33,.29,.23),step(11.,up)*.6),.8*smoothstep(.4,.75,rot));
+ }
  if(paint<.5){
   // GO Transit's coaches: white, with green at the foot and the end, and two rows of windows.
   body=mix(vec3(.11,.33,.18),vec3(.60,.61,.57),step(3.1,up));
