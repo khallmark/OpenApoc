@@ -36,7 +36,9 @@
 #include "game/state/shared/organisation.h"
 #include "library/strings_format.h"
 #include "tests/test_helpers.h"
+#include <algorithm>
 #include <stdexcept>
+#include <tuple>
 #ifdef _WIN32
 #include <process.h>
 #else
@@ -127,13 +129,14 @@ static bool test_armour_wears_on_hits_it_stops()
 	TEST_REQUIRE((bool)armour, "could not put body armour on the test soldier");
 	armour->armor = 45;
 
-	// Gas block type skips the hit sound (no sample list here); identity modifier for the
-	// armour's own damage modifier, so D' is the raw roll.
+	// Gas block type skips the hit sound (no sample list here); identity modifiers for the armour
+	// and its wearer, so D' is the raw roll.
 	auto dt = mksp<DamageType>();
 	dt->blockType = DamageType::BlockType::Gas;
 	dt->effectType = DamageType::EffectType::None;
 	dt->ignore_shield = true;
 	dt->modifiers[armour->type->damage_modifier] = 100;
+	dt->modifiers[unit->agent->type->damage_modifier] = 100;
 	state.damage_types["DAMAGETYPE_TEST_ARMOUR_WEAR"] = dt;
 	StateRef<DamageType> damageType{&state, "DAMAGETYPE_TEST_ARMOUR_WEAR"};
 
@@ -200,7 +203,7 @@ static bool test_natural_armour_wears()
 	auto other = makeUnit(state, battle, state.getAliens(), type);
 	other->agent->applyBattleDifficulty(4);
 	TEST_REQUIRE(unit->getNaturalArmour(BodyPart::Body) == 20 &&
-	                 unit->getNaturalArmour(BodyPart::Legs) == 24 &&
+	                 unit->getNaturalArmour(BodyPart::Legs) == 22 &&
 	                 other->getNaturalArmour(BodyPart::Body) == 26,
 	             "wear should affect only the struck unit and part");
 
@@ -512,6 +515,431 @@ static bool test_battle_units_scale_with_difficulty()
 	return true;
 }
 
+namespace
+{
+
+// These are applied as blasts, which have no roll, so every expected value below is exact.
+StateRef<DamageType> makeExactDamage(GameState &state, const UString &name,
+                                     DamageType::EffectType effect)
+{
+	auto dt = mksp<DamageType>();
+	dt->blockType = DamageType::BlockType::Gas; // no hit sound
+	dt->effectType = effect;
+	for (auto &m : state.damage_modifiers)
+	{
+		dt->modifiers[{&state, m.first}] = 100;
+	}
+	const UString id = "DAMAGETYPE_TEST_" + name;
+	state.damage_types[id] = dt;
+	return {&state, id};
+}
+
+int healthLost(GameState &state, BattleUnit &unit, int power, StateRef<DamageType> type,
+               BodyPart part)
+{
+	const int before = unit.agent->modified_stats.health;
+	unit.applyDamage(state, power, type, part, DamageSource::Blast, {});
+	return before - unit.agent->modified_stats.health;
+}
+
+sp<BattleUnit> makeSturdyUnit(GameState &state, const sp<Battle> &battle,
+                              StateRef<Organisation> owner, StateRef<AgentType> type, int health)
+{
+	auto unit = makeUnit(state, battle, owner, type);
+	unit->agent->current_stats.health = health;
+	unit->agent->modified_stats.health = health;
+	for (auto part :
+	     {BodyPart::Body, BodyPart::Legs, BodyPart::Helmet, BodyPart::LeftArm, BodyPart::RightArm})
+	{
+		unit->remainingNaturalArmour[part] = 0;
+	}
+	return unit;
+}
+
+} // namespace
+
+// agent_type_data words 0x46..0x4E, UFO2P.EXE file 0x155574 + 106 x type
+static bool test_natural_armour_is_on_the_right_part()
+{
+	auto &state = *g_state;
+	const std::map<UString, std::array<int, 3>> expected = {{"AGENTTYPE_SKELETOID", {14, 16, 15}},
+	                                                        {"AGENTTYPE_SPITTER", {7, 7, 6}},
+	                                                        {"AGENTTYPE_MEGASPAWN", {28, 37, 34}},
+	                                                        {"AGENTTYPE_MULTIWORM", {3, 8, 7}}};
+	for (const auto &[id, armour] : expected)
+	{
+		StateRef<AgentType> type{&state, id};
+		TEST_REQUIRE(type->armor.at(BodyPart::Legs) == armour[0] &&
+		                 type->armor.at(BodyPart::Body) == armour[1] &&
+		                 type->armor.at(BodyPart::Helmet) == armour[2],
+		             "{0} legs {1} body {2} head {3}", id, type->armor.at(BodyPart::Legs),
+		             type->armor.at(BodyPart::Body), type->armor.at(BodyPart::Helmet));
+	}
+	return true;
+}
+
+// 0x5FC40: arms and legs of human-shaped units lose at most a third of maximum health per hit.
+static bool test_limb_hits_are_capped()
+{
+	auto &state = *g_state;
+	auto battle = makeBattle(state, Battle::MissionType::RaidAliens);
+	auto damage = makeExactDamage(state, "LIMB_CAP", DamageType::EffectType::None);
+	const std::vector<std::tuple<UString, BodyPart, int>> cases = {
+	    {"AGENTTYPE_ANTHROPOD", BodyPart::Legs, 33},
+	    {"AGENTTYPE_ANTHROPOD", BodyPart::LeftArm, 33},
+	    {"AGENTTYPE_ANTHROPOD", BodyPart::RightArm, 33},
+	    {"AGENTTYPE_ANTHROPOD", BodyPart::Helmet, 60},
+	    {"AGENTTYPE_ANTHROPOD", BodyPart::Body, 60},
+	    {"AGENTTYPE_X-COM_AGENT_HUMAN", BodyPart::Legs, 33},
+	    {"AGENTTYPE_X-COM_AGENT_HUMAN", BodyPart::Helmet, 60},
+	    {"AGENTTYPE_QUEENSPAWN", BodyPart::Legs, 60},
+	    {"AGENTTYPE_QUEENSPAWN", BodyPart::LeftArm, 60}};
+	for (const auto &[id, part, want] : cases)
+	{
+		auto unit = makeSturdyUnit(state, battle, state.getAliens(), {&state, id}, 101);
+		const int lost = healthLost(state, *unit, 60, damage, part);
+		TEST_REQUIRE(lost == want, "{0} part {1} lost {2}, want {3}", id, (int)part, lost, want);
+	}
+	auto unit =
+	    makeSturdyUnit(state, battle, state.getAliens(), {&state, "AGENTTYPE_ANTHROPOD"}, 101);
+	TEST_REQUIRE(healthLost(state, *unit, 33, damage, BodyPart::Legs) == 33, "33 was capped");
+	state.current_battle = nullptr;
+	return true;
+}
+
+// 0x5FA00..0x5FBBC and 0x605AD..0x606C0
+static bool test_wearer_modifier_applies_behind_worn_armour()
+{
+	auto &state = *g_state;
+	auto battle = makeBattle(state, Battle::MissionType::RaidHumans);
+	auto unit = makeSturdyUnit(state, battle, state.getPlayer(),
+	                           {&state, "AGENTTYPE_X-COM_AGENT_HUMAN"}, 200);
+	auto armour =
+	    unit->agent->addEquipmentByType(state, {&state, "AEQUIPMENTTYPE_MEGAPOL_BODY_ARMOR"}, true);
+	TEST_REQUIRE((bool)armour, "could not put body armour on the test soldier");
+	auto damage = makeExactDamage(state, "WORN", DamageType::EffectType::None);
+	damage->modifiers[armour->type->damage_modifier] = 150;
+	damage->modifiers[unit->agent->type->damage_modifier] = 50;
+
+	// (40 x 150% - 20) x 50%
+	armour->armor = 20;
+	const int lost = healthLost(state, *unit, 40, damage, BodyPart::Body);
+	TEST_REQUIRE(lost == 20, "lost {0}, want 20", lost);
+	TEST_REQUIRE(armour->armor == 11, "armour {0}, want 20 - 60 x 3 / 20", armour->armor);
+
+	// Stun meets the armour's full rating, however worn it is.
+	damage->effectType = DamageType::EffectType::Stun;
+	const int rating = armour->type->armor;
+	unit->applyDamage(state, 100, damage, BodyPart::Body, DamageSource::Blast, {});
+	TEST_REQUIRE(unit->stunDamage == (150 - rating) / 2, "stun {0} against rating {1}",
+	             unit->stunDamage, rating);
+
+	// Stun is reduced by the unit's own modifier both before and after natural armour.
+	auto alien =
+	    makeSturdyUnit(state, battle, state.getAliens(), {&state, "AGENTTYPE_ANTHROPOD"}, 200);
+	damage->modifiers[alien->agent->type->damage_modifier] = 50;
+	alien->remainingNaturalArmour[BodyPart::Body] = 10;
+	alien->applyDamage(state, 100, damage, BodyPart::Body, DamageSource::Blast, {});
+	TEST_REQUIRE(alien->stunDamage == 20, "alien stun {0}, want (100/2 - 10)/2", alien->stunDamage);
+	damage->modifiers[alien->agent->type->damage_modifier] = 100;
+	alien->stunDamage = 250;
+	alien->applyDamage(state, 100, damage, BodyPart::Body, DamageSource::Blast, {});
+	TEST_REQUIRE(alien->stunDamage == 255, "stun {0} should stop at 255", alien->stunDamage);
+	state.current_battle = nullptr;
+	return true;
+}
+
+// 0x5F8AE..0x5F95F, 0x57A04, 0x64FFC, 0x6508C and 0x60569
+static bool test_shields_add_up_and_break()
+{
+	auto &state = *g_state;
+	auto battle = makeBattle(state, Battle::MissionType::RaidAliens);
+	const StateRef<AEquipmentType> shieldType{&state, "AEQUIPMENTTYPE_PERSONAL_DISRUPTOR_SHIELD"};
+	const StateRef<AgentType> human{&state, "AGENTTYPE_X-COM_AGENT_HUMAN"};
+	auto damage = makeExactDamage(state, "SHIELD", DamageType::EffectType::None);
+	auto shielded = [&](std::vector<int> charges)
+	{
+		auto unit = makeSturdyUnit(state, battle, state.getAliens(), human, 1000);
+		for (int charge : charges)
+		{
+			unit->agent->addEquipmentByType(state, shieldType, true)->ammo = charge;
+		}
+		unit->updateDisruptorShield(state, 0);
+		return unit;
+	};
+	auto charges = [&](const BattleUnit &unit)
+	{
+		std::multiset<int> left;
+		for (auto &e : unit.agent->equipment)
+		{
+			if (e->type == shieldType)
+			{
+				left.insert(e->ammo);
+			}
+		}
+		return left;
+	};
+
+	auto unit = shielded({100, 100});
+	TEST_REQUIRE(unit->disruptorShieldCurrent == 200, "two shields hold {0}",
+	             unit->disruptorShieldCurrent);
+	TEST_REQUIRE(healthLost(state, *unit, 130, damage, BodyPart::Body) == 0,
+	             "130 got through two shields");
+	unit->updateDisruptorShield(state, 0);
+	TEST_REQUIRE(charges(*unit) == std::multiset<int>{70} && unit->disruptorShieldCurrent == 70,
+	             "130 should destroy one shield and leave 70 in the other, buffer {0}",
+	             unit->disruptorShieldCurrent);
+
+	// The shield's own modifier applies, and stays applied to a hit that breaks it.
+	damage->modifiers[shieldType->damage_modifier] = 50;
+	TEST_REQUIRE(healthLost(state, *unit, 120, damage, BodyPart::Body) == 0,
+	             "120 x 50% should not break 70 points");
+	TEST_REQUIRE(charges(*unit) == std::multiset<int>{10}, "60 should leave 10 points");
+	const int lost = healthLost(state, *unit, 120, damage, BodyPart::Body);
+	TEST_REQUIRE(lost == 60 && charges(*unit).empty(), "broken shield let {0} through, want 60",
+	             lost);
+
+	// Stun only loses the shield's points.
+	damage->effectType = DamageType::EffectType::Stun;
+	unit = shielded({30});
+	unit->applyDamage(state, 100, damage, BodyPart::Body, DamageSource::Blast, {});
+	TEST_REQUIRE(unit->stunDamage == 20 && charges(*unit) == std::multiset<int>{30},
+	             "stun {0}, want 100 x 50% - 30 with the shield untouched", unit->stunDamage);
+	state.current_battle = nullptr;
+	return true;
+}
+
+// 0x5FBDF..0x5FC3E
+static bool test_a_part_is_wounded_once_by_the_whole_hit()
+{
+	auto &state = *g_state;
+	auto battle = makeBattle(state, Battle::MissionType::RaidHumans);
+	auto damage = makeExactDamage(state, "WOUND", DamageType::EffectType::None);
+	const StateRef<AgentType> human{&state, "AGENTTYPE_X-COM_AGENT_HUMAN"};
+	int wounded = 0;
+	for (int i = 0; i < 200; i++)
+	{
+		// 90 of 100 health wounds 9 times in 10. The capped 33 would only do so 1 time in 3.
+		auto unit = makeSturdyUnit(state, battle, state.getAliens(), human, 100);
+		unit->applyDamage(state, 90, damage, BodyPart::Legs, DamageSource::Blast, {});
+		wounded += unit->fatalWounds[BodyPart::Legs];
+	}
+	TEST_REQUIRE(wounded > 150, "{0} of 200 hits for 90% of health wounded", wounded);
+
+	auto unit = makeSturdyUnit(state, battle, state.getAliens(), human, 1000);
+	for (int i = 0; i < 4; i++)
+	{
+		unit->agent->modified_stats.health = 1000;
+		unit->applyDamage(state, 990, damage, BodyPart::Legs, DamageSource::Blast, {});
+	}
+	TEST_REQUIRE(unit->fatalWounds[BodyPart::Legs] == 1, "leg has {0} wounds",
+	             unit->fatalWounds[BodyPart::Legs]);
+	state.current_battle = nullptr;
+	return true;
+}
+
+// FUN_00063B34
+static bool test_hit_location()
+{
+	auto &state = *g_state;
+	auto battle = makeBattle(state, Battle::MissionType::RaidAliens);
+	auto partHit = [&](const UString &type, BodyState posture, Vec2<int> facing, float x, float y,
+	                   float heightShare)
+	{
+		auto unit = makeUnit(state, battle, state.getAliens(), {&state, type});
+		unit->position = {5.5f, 5.5f, 1.0f};
+		unit->facing = facing;
+		unit->current_body_state = posture;
+		return unit->determineBodyPartHit(
+		    state,
+		    unit->position + Vec3<float>{x, y, heightShare * unit->getCurrentHeight() / 40.0f});
+	};
+	const Vec2<int> north{0, -1}, southEast{1, 1};
+	const auto standing = BodyState::Standing, kneeling = BodyState::Kneeling,
+	           prone = BodyState::Prone;
+	const UString human = "AGENTTYPE_X-COM_AGENT_HUMAN", worm = "AGENTTYPE_MULTIWORM";
+	struct Case
+	{
+		UString type;
+		BodyState posture;
+		Vec2<int> facing;
+		float x, y, height;
+		BodyPart want;
+	};
+	const std::vector<Case> cases = {
+	    {human, standing, north, 0.0f, -0.2f, 0.45f, BodyPart::Legs},
+	    {human, standing, north, 0.0f, -0.2f, 0.55f, BodyPart::Body},
+	    {human, standing, north, 0.0f, -0.2f, 0.77f, BodyPart::Body},
+	    {human, standing, north, 0.0f, -0.2f, 0.85f, BodyPart::Helmet},
+	    {human, standing, north, 0.0f, 0.2f, 0.6f, BodyPart::Body},
+	    {human, standing, north, 0.2f, 0.05f, 0.6f, BodyPart::RightArm},
+	    {human, standing, north, -0.2f, 0.05f, 0.6f, BodyPart::LeftArm},
+	    // Facing south-east, the south-west is on the right.
+	    {human, standing, southEast, -0.2f, 0.1f, 0.6f, BodyPart::RightArm},
+	    {human, standing, southEast, 0.1f, -0.2f, 0.6f, BodyPart::LeftArm},
+	    {human, kneeling, north, 0.0f, -0.2f, 0.37f, BodyPart::Legs},
+	    {human, kneeling, north, 0.0f, -0.2f, 0.45f, BodyPart::Body},
+	    {human, kneeling, north, 0.0f, -0.2f, 0.78f, BodyPart::Helmet},
+	    {human, prone, north, 0.0f, 0.2f, 0.9f, BodyPart::Legs},
+	    {human, prone, north, 0.2f, 0.0f, 0.9f, BodyPart::Body},
+	    // A Multiworm's front (armour 3) is stored as its legs, its sides and back (8) as body and
+	    // arms, and its top (7) as its head.
+	    {worm, kneeling, north, 0.0f, -0.2f, 0.6f, BodyPart::Legs},
+	    {worm, kneeling, north, 0.2f, 0.0f, 0.6f, BodyPart::Body},
+	    {worm, kneeling, north, 0.0f, 0.2f, 0.6f, BodyPart::LeftArm},
+	    {worm, kneeling, north, -0.2f, 0.0f, 0.2f, BodyPart::RightArm},
+	    {worm, kneeling, north, 0.0f, 0.2f, 1.0f, BodyPart::Helmet},
+	    {worm, kneeling, north, 0.0f, 0.2f, 0.0f, BodyPart::Legs}};
+	int index = 0;
+	for (const auto &c : cases)
+	{
+		const auto part = partHit(c.type, c.posture, c.facing, c.x, c.y, c.height);
+		TEST_REQUIRE(part == c.want, "case {0}: part {1}, want {2}", index, (int)part, (int)c.want);
+		index++;
+	}
+	std::map<BodyPart, int> front;
+	for (int i = 0; i < 300; i++)
+	{
+		front[partHit(human, prone, north, 0.0f, -0.2f, 0.1f)]++;
+	}
+	TEST_REQUIRE(front.size() == 3 && front[BodyPart::Helmet] > 60 &&
+	                 front[BodyPart::LeftArm] > 60 && front[BodyPart::RightArm] > 60,
+	             "a prone unit hit from the front should share hits between head and arms");
+	state.current_battle = nullptr;
+	return true;
+}
+
+// 0x7E2CD..0x7E376 and 0x7BF65
+static bool test_blasts()
+{
+	auto &state = *g_state;
+	auto battle = makeBattle(state, Battle::MissionType::RaidAliens);
+	const StateRef<AgentType> human{&state, "AGENTTYPE_X-COM_AGENT_HUMAN"};
+	auto damage = makeExactDamage(state, "BLAST", DamageType::EffectType::None);
+	StateRef<DamageType> stun{&state, "DAMAGETYPE_STUN"};
+	const int stunModifier = stun->modifiers.at(human->damage_modifier);
+	const auto stunBlockType = stun->blockType;
+	stun->blockType = DamageType::BlockType::Gas; // no hit sound
+	for (int i = 0; i < 20; i++)
+	{
+		auto unit = makeSturdyUnit(state, battle, state.getAliens(), human, 1000);
+		unit->applyBlast(state, 80, damage, {});
+		TEST_REQUIRE(unit->agent->modified_stats.health == 920 &&
+		                 unit->stunDamage == 10 * stunModifier / 100,
+		             "a blast of 80 left {0} of 1000 health and {1} stun",
+		             unit->agent->modified_stats.health, unit->stunDamage);
+	}
+	auto weak = makeSturdyUnit(state, battle, state.getAliens(), human, 1000);
+	weak->applyBlast(state, 8, damage, {});
+	TEST_REQUIRE(weak->stunDamage == 0, "a blast of 8 stunned");
+	stun->blockType = stunBlockType;
+
+	auto parts = [&](const UString &type, const DamageType &damageType)
+	{
+		auto unit = makeUnit(state, battle, state.getAliens(), {&state, type});
+		std::map<BodyPart, int> hits;
+		for (int i = 0; i < 600; i++)
+		{
+			hits[unit->pickBlastBodyPart(state, damageType)]++;
+		}
+		return hits;
+	};
+	auto hits = parts(human.id, *damage);
+	TEST_REQUIRE(hits.size() == 5 && hits[BodyPart::Legs] < 170, "human blast parts");
+	hits = parts("AGENTTYPE_QUEENSPAWN", *damage);
+	TEST_REQUIRE(hits.size() == 5 && hits[BodyPart::Legs] > 160,
+	             "a creature's front and underside should take a third of blasts, got {0}",
+	             hits[BodyPart::Legs]);
+	const auto &smoke = *state.damage_types.at("DAMAGETYPE_SMOKE");
+	hits = parts(human.id, smoke);
+	TEST_REQUIRE(hits[BodyPart::Helmet] == 600, "people should breathe smoke");
+	hits = parts("AGENTTYPE_ANTHROPOD", smoke);
+	TEST_REQUIRE(hits.size() == 5, "smoke should reach any part of an Anthropod");
+	state.current_battle = nullptr;
+	return true;
+}
+
+// A real UFO recovery against one alien, with the map and everything else a save holds
+static sp<BattleUnit> startUfoBattle(GameState &state, StateRef<AgentType> alien)
+{
+	const auto craft = std::find_if(state.vehicle_types.begin(), state.vehicle_types.end(),
+	                                [](const auto &t) { return (bool)t.second->battle_map; });
+	if (craft == state.vehicle_types.end())
+	{
+		return nullptr;
+	}
+	auto ufo = mksp<Vehicle>();
+	const auto id = Vehicle::generateObjectID(state);
+	ufo->type = {&state, craft->first};
+	ufo->owner = state.getAliens();
+	state.vehicles[id] = ufo;
+	const std::map<StateRef<AgentType>, int> aliens = {{alien, 1}};
+	std::list<StateRef<Agent>> noAgents;
+	// Earlier tests left stand-in map parts behind, and loadTilesets skips any non-empty set.
+	state.battleMapTiles.clear();
+	Battle::beginBattle(state, false, state.getAliens(), noAgents, &aliens, {},
+	                    StateRef<Vehicle>{&state, id});
+	if (!state.current_battle)
+	{
+		return nullptr;
+	}
+	Battle::enterBattle(state);
+	return state.current_battle->units.begin()->second;
+}
+
+// Saves carry their own agent types, and those made before hitLayout had head and legs swapped
+static bool test_older_saves_get_the_right_parts()
+{
+	auto &state = *g_state;
+	const auto path = fs::temp_directory_path() / format("openapoc-old-layout-{0}", getpid());
+	auto alien = startUfoBattle(state, {&state, "AGENTTYPE_MEGASPAWN"});
+	TEST_REQUIRE((bool)alien, "no battle to save");
+	// An old build kept wear to the head under the legs' key
+	alien->remainingNaturalArmour = {{BodyPart::Legs, 5}};
+	std::map<UString, std::pair<HitLayout, std::map<BodyPart, int>>> want;
+	for (auto &[id, type] : state.agent_types)
+	{
+		want[id] = {type->hitLayout, type->armor};
+		if (type->hitLayout != HitLayout::Person)
+		{
+			type->hitLayout = HitLayout::Person;
+			std::swap(type->armor[BodyPart::Helmet], type->armor[BodyPart::Legs]);
+		}
+	}
+	const bool saved = state.saveGame(path.string(), true);
+	for (auto &[id, type] : state.agent_types)
+	{
+		std::tie(type->hitLayout, type->armor) = want[id];
+	}
+	const auto alienId = alien->id;
+	state.current_battle = nullptr;
+	TEST_REQUIRE(saved, "could not write the old save");
+
+	// Repairing twice must not swap the parts back
+	for (int pass = 0; pass < 2; pass++)
+	{
+		auto loaded = mksp<GameState>();
+		TEST_REQUIRE(loaded->loadGame(path.string()), "could not load the old save");
+		loaded->initState();
+		const std::map<BodyPart, int> worn = {{BodyPart::Helmet, 5}};
+		const bool moved =
+		    loaded->current_battle->units.at(alienId)->remainingNaturalArmour == worn;
+		const bool savedAgain = loaded->saveGame(path.string(), true);
+		loaded->current_battle = nullptr;
+		TEST_CHECK(moved, "pass {0}: wear is on the wrong part", pass);
+		TEST_REQUIRE(savedAgain, "could not save again");
+		for (auto &[id, type] : loaded->agent_types)
+		{
+			TEST_CHECK(type->hitLayout == want[id].first, "pass {0}: {1} has layout {2}, want {3}",
+			           pass, id, (int)type->hitLayout, (int)want[id].first);
+			TEST_CHECK(type->armor == want[id].second, "pass {0}: {1} has head {2} legs {3}", pass,
+			           id, type->armor[BodyPart::Helmet], type->armor[BodyPart::Legs]);
+		}
+	}
+	fs::remove(path);
+	return true;
+}
+
 int main(int argc, char **argv)
 {
 	config().addPositionalArgument("common", "Common gamestate to load");
@@ -546,6 +974,15 @@ int main(int argc, char **argv)
 	    {"stunned_objective_unit_is_neutralised", test_stunned_objective_unit_is_neutralised},
 	    {"building_battle_aliens_do_not_return", test_building_battle_aliens_do_not_return},
 	    {"battle_units_scale_with_difficulty", test_battle_units_scale_with_difficulty},
+	    {"natural_armour_is_on_the_right_part", test_natural_armour_is_on_the_right_part},
+	    {"limb_hits_are_capped", test_limb_hits_are_capped},
+	    {"wearer_modifier_applies_behind_worn_armour",
+	     test_wearer_modifier_applies_behind_worn_armour},
+	    {"shields_add_up_and_break", test_shields_add_up_and_break},
+	    {"a_part_is_wounded_once_by_the_whole_hit", test_a_part_is_wounded_once_by_the_whole_hit},
+	    {"hit_location", test_hit_location},
+	    {"blasts", test_blasts},
+	    {"older_saves_get_the_right_parts", test_older_saves_get_the_right_parts},
 	});
 	// The synthetic battles carry no mission location; ~GameState() would exit them.
 	g_state->current_battle = nullptr;

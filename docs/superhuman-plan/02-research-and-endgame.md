@@ -12,7 +12,7 @@ What to research and in which lab, how to staff it, which UFOs to recover, what 
 4. **A raid is won by destroying the building's objective tiles, then leaving.** Killing every alien does not win it. On eight of the ten maps every objective tile has constitution 82: the Auto Cannon, the Plasma Gun and the AP grenade cannot destroy one. Marsec High Explosive, the Heavy Launcher HE missile, the Vortex Mine and one Devastator shot in three can.
 5. **Entry to the alien dimension is gated on that kit**, not on Disruptor armour and not on Toxin B (RS-31).
 6. **Cult raids feed research.** Cult guards carry Heavy Launchers from the start, Disruptor Guns from the Monday of week 5, Devastators from week 7, Vortex Mines and Personal Shields from week 8. Those are the specimens for every weapon topic worth doing.
-7. **Engine today, harder than the original:** raids get four reinforcements per interval instead of one (TD12), and nothing caps a single hit on an X-COM agent (NA-WEAR part 3).
+7. **Engine today, harder than the original:** raids get four reinforcements per interval instead of one (TD12).
 8. **Engine today, softer than the original:** a Probe or Scout wreck unlocks the three alien-system topics, and so does a lost manned landing (RR-12, RR-13).
 9. **Engine today, different at raid 6:** UFO growth stops at the Organic Factory, raid 8, not the Control Chamber, raid 6, and the retaliation wave does not exist (UFO_GROWTH_STOP, VC-10).
 

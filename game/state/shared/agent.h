@@ -224,7 +224,11 @@ class Agent : public StateObject<Agent>,
 	getDominantItemInHands(GameState &state,
 	                       StateRef<AEquipmentType> itemLastFired = nullptr) const;
 	sp<AEquipment> getFirstItemInSlot(EquipmentSlotType equipmentSlotType, bool lazy = true) const;
-	sp<AEquipment> getFirstShield(GameState &state) const;
+	// All usable Disruptor Shields, which add up
+	std::list<sp<AEquipment>> getShields(GameState &state) const;
+	// Take absorbed damage off the shields in turn, destroying the ones it empties
+	void drainShields(GameState &state, int damage);
+	void destroyShields(GameState &state);
 	sp<AEquipment> getFirstItemByType(StateRef<AEquipmentType> equipmentType) const;
 	sp<AEquipment> getFirstItemByType(AEquipmentType::Type itemType) const;
 

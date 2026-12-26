@@ -56,13 +56,18 @@ struct AgentTypeData
 	uint8_t movement_type;
 	uint8_t unknown7;
 	uint8_t inventory;
-	uint8_t unknown8;
-	uint16_t armor_head;
-	uint16_t armor_body;
-	uint16_t armor_right;
-	uint16_t armor_left;
+	// 0: X-COM staff, civilians, Micronoid (worn armour only). 1: human guards, Anthropod,
+	// Skeletoid, Spitter, Megaspawn, Psimorph. 2: turret and all other aliens.
+	uint8_t hit_layout;
+	// In AGENT_ARMOR_BODY_PART_* order: TACP.EXE v1.0 copies all six words straight into the unit
+	// (0x1FD37) and uses the body part to index them (0x5F860). Layout 2 reads them as front,
+	// right, back, left, top and bottom (0x63D62).
 	uint16_t armor_leg;
-	uint16_t armor_unknown;
+	uint16_t armor_body;
+	uint16_t armor_left;
+	uint16_t armor_right;
+	uint16_t armor_head;
+	uint16_t armor_bottom;
 	uint8_t unknown9;
 	uint8_t equipment_sets[5];
 	uint16_t damage_modifier;

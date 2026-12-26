@@ -237,12 +237,11 @@ Inside `FUN_0005F860`, the two tables the type-modified damage value is computed
   4-build candidates, so it leaves the graded question untouched. Firming that row up means
   disambiguating the second candidate, not adding more non-4 readers.
 
-**Bound answer:** the Disruptor Shield does **not** discriminate by damage type on its own. Damage
-is converted to an "effective" value by the same general damage-type resist/modifier system every
-other damage application already uses, and the shield buffer then absorbs whatever effective value
-comes out — uniformly, regardless of type. Implement damage-type resistance (if any) through the
-existing damage-type pipeline, upstream of the shield; do not add a second, shield-specific
-resistance table.
+**Bound answer:** the shield uses the same damage-type modifier system as every other hit, with
+modifiers of its own: `FUN_0005f860` reads word `0x2B1DF8 + type x 2`, which is row 16 of the
+modifier table at `0x2B1BB8` (36 bytes a row). That row is the extracted
+`DAMAGEMODIFIER_DISRUPTOR_SHIELD`: 50 for most weapons, 60 for fire, 25 for toxin, 0 for stun. The
+unit's own modifier applies later, to what a broken shield lets through.
 
 #### Follow-up — overflow/passthrough: BOUND, and the original writeup here had it wrong
 

@@ -1395,16 +1395,41 @@ sp<AEquipment> Agent::getFirstItemByType(AEquipmentType::Type itemType) const
 	return nullptr;
 }
 
-sp<AEquipment> Agent::getFirstShield(GameState &state) const
+std::list<sp<AEquipment>> Agent::getShields(GameState &state) const
 {
+	std::list<sp<AEquipment>> shields;
 	for (auto &e : equipment)
 	{
 		if (e->type->type == AEquipmentType::Type::DisruptorShield && e->canBeUsed(state))
 		{
-			return e;
+			shields.push_back(e);
 		}
 	}
-	return nullptr;
+	return shields;
+}
+
+void Agent::drainShields(GameState &state, int damage)
+{
+	// TACP.EXE v1.0 FUN_0006508C
+	for (auto &shield : getShields(state))
+	{
+		if (damage < shield->ammo)
+		{
+			shield->ammo -= damage;
+			return;
+		}
+		damage -= shield->ammo;
+		removeEquipment(state, shield);
+	}
+}
+
+void Agent::destroyShields(GameState &state)
+{
+	// TACP.EXE v1.0 FUN_00064FFC
+	for (auto &shield : getShields(state))
+	{
+		removeEquipment(state, shield);
+	}
 }
 
 StateRef<BattleUnitImagePack> Agent::getImagePack(BodyPart bodyPart) const

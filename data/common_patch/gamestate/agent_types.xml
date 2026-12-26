@@ -1091,6 +1091,7 @@
       <bodyType>AGENTBODYTYPE_BASE_TURRET</bodyType>
       <appearance_count>1</appearance_count>
       <immuneToFatalWounds>true</immuneToFatalWounds>
+      <hitLayout>Creature</hitLayout>
       <image_packs>
         <entry>
           <entry>
@@ -1188,6 +1189,7 @@
       <bodyType>AGENTBODYTYPE_BASE_TURRET</bodyType>
       <appearance_count>1</appearance_count>
       <immuneToFatalWounds>true</immuneToFatalWounds>
+      <hitLayout>Creature</hitLayout>
       <image_packs>
         <entry>
           <entry>

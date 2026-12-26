@@ -44,6 +44,7 @@ class DamageModifier : public StateObject<DamageModifier>
 enum class DamageSource
 {
 	Impact,
+	Blast,
 	Hazard,
 	Debuff
 };
@@ -95,10 +96,6 @@ class DamageType : public StateObject<DamageType>
 	{
 		return blockType != BlockType::Gas && blockType != BlockType::Psionic;
 	}
-	// True if this always impacts unit's head
-	bool alwaysImpactsHead() const { return blockType == BlockType::Gas; }
-	// True if this ignores armor value
-	bool ignoresArmorValue() const { return effectType == EffectType::Smoke; }
 	// True if this deals damage to armor
 	bool dealsArmorDamage() const
 	{

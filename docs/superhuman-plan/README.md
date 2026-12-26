@@ -35,7 +35,6 @@ The opening economy (G4) is fixed in [#151](https://github.com/khallmark/OpenAIp
 
 | Fix | Today | Original |
 | --- | --- | --- |
-| **NA-WEAR**, parts 2 and 3 | One hit can take any amount of an agent's health; the wearer's own damage modifier is not applied behind worn armour | One hit on some body parts is capped at a third of maximum health; the modifier applies |
 | **BD14a+BD16** | A lost base kills everyone and every craft in it | People and craft move to the next base |
 | **BD08, BD04** | Organisation raids on bases need a reload; staff do not dilute the garrison | Both apply, so fixing them makes the game harder |
 | **UFO_GROWTH_STOP + VC-10** | UFO growth stops at raid 8 and there is no retaliation | Growth stops at raid 6, then a mass assault |
@@ -56,12 +55,11 @@ Survival in those runs did not improve on October. The takeover rule has since c
 ## Do next
 
 1. Run the baseline: 18 runs, up to 18 hours one at a time. The commands are in [06 section 2.2](06-benchmark.md). The checkout needs the CD image at `data/cd.iso`.
-2. Finish NA-WEAR: the modifier behind worn armour, then the hit cap once its body parts are known (04 section 3.1). G4 and the armour wear are done.
-3. Fix the harness survival defects: split kit orders by maker, stop the Day-1 base, stop holding fire (05 steps A and B).
-4. Probe land-and-leave from one save, then run it as experiment 1.
-5. Probe one Cult raid and one hull sale. They replace the largest guesses in 08.
-6. Give the harness raid objectives, then the second base and manufacture (05 steps E and F).
-7. Land the engine fixes that make the game harder, with a new baseline after each group. The learner comes last.
+2. Fix the harness survival defects: split kit orders by maker, stop the Day-1 base, stop holding fire (05 steps A and B).
+3. Probe land-and-leave from one save, then run it as experiment 1.
+4. Probe one Cult raid and one hull sale. They replace the largest guesses in 08.
+5. Give the harness raid objectives, then the second base and manufacture (05 steps E and F).
+6. Land the engine fixes that make the game harder, with a new baseline after each group. The learner comes last.
 
 ## Decisions for the owner
 

@@ -1662,7 +1662,7 @@ bool BattleUnit::canKneel() const
 
 void BattleUnit::addFatalWound(BodyPart fatalWoundPart) { fatalWounds[fatalWoundPart]++; }
 
-void BattleUnit::applyDamageDirect(GameState &state, int damage, bool generateFatalWounds,
+void BattleUnit::applyDamageDirect(GameState &state, int damage, bool fatalWound,
                                    BodyPart fatalWoundPart, int stunPower,
                                    StateRef<BattleUnit> attacker, bool violent)
 {
@@ -1674,19 +1674,13 @@ void BattleUnit::applyDamageDirect(GameState &state, int damage, bool generateFa
 	{
 		return;
 	}
-	if (generateFatalWounds && agent->type->immuneToFatalWounds)
-	{
-		generateFatalWounds = false;
-	}
-
 	bool wasConscious = isConscious();
-	bool fatal = false;
 
 	auto eventType = NO_EVENT;
 	// Deal stun damage
 	if (stunPower > 0)
 	{
-		stunDamage += clamp(damage, 0, std::max(0, stunPower + agent->getMaxHealth() - stunDamage));
+		stunDamage = std::min(stunDamage + damage, MAX_STUN_DAMAGE);
 	}
 	// Deal health damage
 	else
@@ -1705,13 +1699,10 @@ void BattleUnit::applyDamageDirect(GameState &state, int damage, bool generateFa
 		                : GameEventType::AgentInjured;
 	}
 
-	// Generate fatal wounds
-	if (generateFatalWounds && damage > agent->current_stats.health / 8 &&
-	    randBoundsExclusive(state.rng, 0, 100) < 100 * damage / agent->current_stats.health)
+	if (fatalWound)
 	{
 		addFatalWound(fatalWoundPart);
 		eventType = GameEventType::AgentCriticallyWounded;
-		fatal = true;
 	}
 
 	// Die or go unconscious
@@ -1735,7 +1726,7 @@ void BattleUnit::applyDamageDirect(GameState &state, int damage, bool generateFa
 	if (wasConscious)
 	{
 		// Emit sound fatal wound
-		if (fatal)
+		if (fatalWound)
 		{
 			if (agent->type->fatalWoundSfx.find(agent->gender) !=
 			        agent->type->fatalWoundSfx.end() &&
@@ -1786,6 +1777,7 @@ bool BattleUnit::applyDamage(GameState &state, int power, StateRef<DamageType> d
 		switch (source)
 		{
 			case DamageSource::Impact:
+			case DamageSource::Blast:
 			{
 				static const std::list<int> damageDistribution = {0, 5, 6, 7, 8, 9, 10};
 				damage = pickRandom(state.rng, damageDistribution);
@@ -1799,9 +1791,9 @@ bool BattleUnit::applyDamage(GameState &state, int power, StateRef<DamageType> d
 				break;
 		}
 	}
-	else if (damageType->explosive) // explosive deals 50-150% damage
+	else if (source != DamageSource::Impact) // only projectiles and falling objects are rolled
 	{
-		damage = randDamage050150(state.rng, power);
+		damage = power;
 	}
 	else if (config().getBool("OpenApoc.NewFeature.UFODamageModel"))
 	{
@@ -1812,10 +1804,6 @@ bool BattleUnit::applyDamage(GameState &state, int power, StateRef<DamageType> d
 		damage = randDamage050150(state.rng, power);
 	}
 
-	// Find out armor type
-	// (Computed here, ahead of the Disruptor Shield check below, because the shield's
-	// absorption buffer compares against the same general type-modified damage value armor
-	// does - see the "Hit shield if present" comment.)
 	auto armor = agent->getArmor(bodyPart);
 	int armorValue = 0;
 	StateRef<DamageModifier> damageModifier;
@@ -1830,48 +1818,38 @@ bool BattleUnit::applyDamage(GameState &state, int power, StateRef<DamageType> d
 		damageModifier = agent->type->damage_modifier;
 	}
 
-	// Hit shield if present
-	//
-	// docs/original-game/findings/B3-G1-wounds-gadgets.md, "Disruptor Shield": FUN_0005F860 (the
-	// general damage-application function) compares the unit-level buffer (disruptorShieldCurrent,
-	// TACP unit+0x254) against damage already run through the same general damage-type
-	// resist/modifier pipeline every hit uses (bound "Follow-up 1(b)": not a shield-specific
-	// resistance table - do not use shield->type->damage_modifier here).
-	//
-	// This is an ALL-OR-NOTHING shield (bound "Follow-up - overflow/passthrough", read from the
-	// raw instruction listing - an earlier partial-absorption reading was wrong):
-	//   - current > type-modified damage: fully absorbed, nothing reaches health.
-	//   - current <= type-modified damage (including equality): the buffer breaks (zeroed) and
-	//     the FULL incoming damage continues on unmodified-by-the-shield, exactly as an
-	//     unshielded hit would (i.e. `damage` here is left untouched for the rest of this
-	//     function to process normally).
-	if (!damageType->ignore_shield && disruptorShieldCurrent > 0)
+	// TACP.EXE v1.0 0x5F8AE..0x5F95F: the shield has a damage modifier of its own (row 16 of the
+	// modifier table). A hit that is not absorbed carries on whole, but stays modified.
+	const auto shields = agent->getShields(state);
+	if (!damageType->ignore_shield && disruptorShieldCurrent > 0 && !shields.empty())
 	{
-		auto shield = agent->getFirstShield(state);
-		if (shield)
+		const auto shieldType = shields.front()->type;
+		damage = damageType->dealDamage(damage, shieldType->damage_modifier);
+		if (damageType->dealsStunDamage())
 		{
-			int shieldModifiedDamage = damageType->dealDamage(damage, damageModifier);
-			auto shieldResult =
-			    resolveDisruptorShieldHit(disruptorShieldCurrent, shieldModifiedDamage);
-			if (shieldResult.absorbed)
+			// 0x60569..0x605A1: stun only loses the shield's points, and costs the shield nothing.
+			damage -= disruptorShieldCurrent;
+			if (damage <= 0)
 			{
-				// Fully absorbed.
-				int absorbedAmount = disruptorShieldCurrent - shieldResult.remainingCurrent;
-				disruptorShieldCurrent = shieldResult.remainingCurrent;
-				// Sync the item's own charge counter in step with the buffer. FUN_0006508C's
-				// exact arithmetic here is not confirmed, but the doc notes it doesn't affect
-				// observable behaviour, since the unit-level buffer is what absorption depends
-				// on - this just keeps the item's displayed charge from drifting from it.
-				shield->ammo = std::max(0, shield->ammo - absorbedAmount);
 				return true;
 			}
-			// Depleted: buffer breaks (both fields zeroed, per FUN_00064FFC), visual cue fires,
-			// full damage passes through untouched.
-			disruptorShieldCurrent = 0;
+		}
+		else
+		{
+			auto shieldResult = resolveDisruptorShieldHit(disruptorShieldCurrent, damage);
+			if (tileObject)
+			{
+				state.current_battle->placeDoodad(shieldType->shield_graphic,
+				                                  tileObject->getCenter());
+			}
+			disruptorShieldCurrent = shieldResult.remainingCurrent;
+			if (shieldResult.absorbed)
+			{
+				agent->drainShields(state, damage);
+				return true;
+			}
 			disruptorShieldCapacity = 0;
-			state.current_battle->placeDoodad(shield->type->shield_graphic,
-			                                  tileObject->getCenter());
-			// Fall through with `damage` unmodified.
+			agent->destroyShields(state);
 		}
 	}
 
@@ -1897,6 +1875,7 @@ bool BattleUnit::applyDamage(GameState &state, int power, StateRef<DamageType> d
 		switch (source)
 		{
 			case DamageSource::Impact:
+			case DamageSource::Blast:
 				catchOnFire = damage > 0;
 				break;
 			case DamageSource::Hazard:
@@ -1934,10 +1913,33 @@ bool BattleUnit::applyDamage(GameState &state, int power, StateRef<DamageType> d
 		}
 	}
 
-	// Smoke ignores armor value but does not ignore damage modifier
-	if (!damageType->ignoresArmorValue())
+	// What passes worn armour is reduced again by the unit's own modifier (0x5FAC2..0x5FBBC). Stun
+	// has its own routine (0x605AD..0x606C0): worn armour stops it with its full rating however
+	// worn it is, and the second reduction applies behind natural armour too.
+	const bool stun = damageType->dealsStunDamage();
+	if (armor && stun)
 	{
-		damage -= armorValue;
+		armorValue = armor->type->armor;
+	}
+	damage = std::max(0, damage - armorValue);
+	if (armor || (stun && armorValue > 0))
+	{
+		damage = damageType->dealDamage(damage, agent->type->damage_modifier);
+	}
+
+	// 0x5FBDF..0x5FC3E: the wound roll sees the whole hit, and a part is only wounded once.
+	const int maxHealth = agent->current_stats.health;
+	const bool fatalWound = damageType->dealsFatalWounds() && !agent->type->immuneToFatalWounds &&
+	                        damage > maxHealth / 8 &&
+	                        randBoundsInclusive(state.rng, 0, 100) < 100 * damage / maxHealth &&
+	                        fatalWounds[bodyPart] == 0;
+
+	// 0x5FC40..0x5FC74: a hit on an arm or the legs takes at most a third of maximum health.
+	if (!stun && agent->type->hitLayout != HitLayout::Creature &&
+	    (bodyPart == BodyPart::Legs || bodyPart == BodyPart::LeftArm ||
+	     bodyPart == BodyPart::RightArm))
+	{
+		damage = std::min(damage, maxHealth / 3);
 	}
 
 	if (this->owner == state.getPlayer())
@@ -1955,16 +1957,7 @@ bool BattleUnit::applyDamage(GameState &state, int power, StateRef<DamageType> d
 		return false;
 	}
 
-	// Apply damage according to type
-	if (damageType->explosive && damageType->effectType == DamageType::EffectType::None)
-	{
-		// Deal 1/8 of explosive damage as stun
-		int stunDamage = damage / 8;
-		applyDamageDirect(state, stunDamage, false, bodyPart, power, attacker);
-		damage -= stunDamage;
-	}
-
-	applyDamageDirect(state, damage, damageType->dealsFatalWounds(), bodyPart,
+	applyDamageDirect(state, damage, fatalWound, bodyPart,
 	                  damageType->dealsStunDamage() ? power : 0, attacker,
 	                  !damageType->non_violent);
 
@@ -1988,43 +1981,92 @@ void BattleUnit::applyMoraleDamage(int moraleDamage, int psiAttackPower, GameSta
 	}
 }
 
-BodyPart BattleUnit::determineBodyPartHit(StateRef<DamageType> damageType, Vec3<float> cposition,
-                                          Vec3<float> direction)
+BodyPart BattleUnit::pickBlastBodyPart(GameState &state, const DamageType &damageType) const
 {
-	BodyPart bodyPartHit = BodyPart::Body;
+	// 0x7BF65..0x7BF86
+	if (damageType.effectType == DamageType::EffectType::Smoke &&
+	    agent->type->hitLayout == HitLayout::Person)
+	{
+		return BodyPart::Helmet;
+	}
+	// 0x7BCD6..0x7BCF6, 0x7E2CD..0x7E2EB. A creature's sixth part is its underside, whose armour
+	// always equals its front's in the unit table.
+	static const std::vector<BodyPart> parts = {BodyPart::Legs,    BodyPart::Body,
+	                                            BodyPart::LeftArm, BodyPart::RightArm,
+	                                            BodyPart::Helmet,  BodyPart::Legs};
+	return parts[randBoundsInclusive(state.rng, 0,
+	                                 agent->type->hitLayout == HitLayout::Creature ? 5 : 4)];
+}
 
-	// FIXME: Ensure body part determination is correct
-	// Assume top 25% is head, lower 25% is legs, and middle 50% is body/left/right
-	float altitude = (cposition.z - position.z) * 40.0f / (float)getCurrentHeight();
-	if (damageType->alwaysImpactsHead()) // gas deals damage to the head
+void BattleUnit::applyBlast(GameState &state, int power, StateRef<DamageType> damageType,
+                            StateRef<BattleUnit> attacker)
+{
+	const auto part = pickBlastBodyPart(state, *damageType);
+	applyDamage(state, power, damageType, part, DamageSource::Blast, attacker);
+	// 0x7E34D..0x7E376: plain explosives also stun the same part with an eighth of their power.
+	if (damageType->effectType == DamageType::EffectType::None && power > 8 && !isDead())
 	{
-		bodyPartHit = BodyPart::Helmet;
+		applyDamage(state, power / 8, {&state, "DAMAGETYPE_STUN"}, part, DamageSource::Blast,
+		            attacker);
 	}
-	else if (altitude > 0.75f)
+}
+
+BodyPart BattleUnit::determineBodyPartHit(GameState &state, Vec3<float> hitPosition) const
+{
+	// TACP.EXE v1.0 FUN_00063B34. The side comes from where on the unit the hit landed, in
+	// quarters centred on its facing.
+	const auto offset = hitPosition - position;
+	const float height = getCurrentHeight();
+	const float altitude = offset.z * 40.0f;
+	const float forward = offset.x * facing.x + offset.y * facing.y;
+	const float rightward = offset.y * facing.x - offset.x * facing.y;
+	const bool fromSide = std::abs(rightward) > std::abs(forward);
+	const auto arm = rightward > 0 ? BodyPart::RightArm : BodyPart::LeftArm;
+
+	if (agent->type->hitLayout == HitLayout::Creature)
 	{
-		bodyPartHit = BodyPart::Helmet;
-	}
-	else if (altitude < 0.25f)
-	{
-		bodyPartHit = BodyPart::Legs;
-	}
-	else
-	{
-		auto unitDir = glm::normalize(Vec3<float>{facing.x, facing.y, 0.0f});
-		auto projectileDir = glm::normalize(Vec3<float>{direction.x, direction.y, 0.0f});
-		auto cross = glm::cross(unitDir, projectileDir);
-		int angle =
-		    (int)((cross.z >= 0 ? -1 : 1) * glm::angle(unitDir, -projectileDir) / M_PI * 180.0f);
-		if (angle > 45 && angle < 135)
+		// The original also wants the shape to be solid one voxel further in, so that the rim of
+		// the top or bottom layer counts as a side.
+		if (altitude >= height - 1.0f)
 		{
-			bodyPartHit = BodyPart::RightArm;
+			return BodyPart::Helmet;
 		}
-		else if (angle < -45 && angle > -135)
+		if (altitude < 1.0f)
 		{
-			bodyPartHit = BodyPart::LeftArm;
+			return BodyPart::Legs;
 		}
+		if (fromSide)
+		{
+			return rightward > 0 ? BodyPart::Body : BodyPart::RightArm;
+		}
+		return forward >= 0 ? BodyPart::Legs : BodyPart::LeftArm;
 	}
-	return bodyPartHit;
+
+	if (current_body_state == BodyState::Prone || current_body_state == BodyState::Downed)
+	{
+		if (fromSide)
+		{
+			return BodyPart::Body;
+		}
+		if (forward < 0)
+		{
+			return BodyPart::Legs;
+		}
+		static const std::vector<BodyPart> frontParts = {BodyPart::Helmet, BodyPart::LeftArm,
+		                                                 BodyPart::RightArm};
+		return pickRandom(state.rng, frontParts);
+	}
+
+	const bool kneeling = current_body_state == BodyState::Kneeling;
+	if (altitude < height * (kneeling ? 0.4f : 0.5f))
+	{
+		return BodyPart::Legs;
+	}
+	if (altitude > height * (kneeling ? 0.75f : 0.8f))
+	{
+		return BodyPart::Helmet;
+	}
+	return fromSide ? arm : BodyPart::Body;
 }
 
 bool BattleUnit::handleCollision(GameState &state, Collision &c)
@@ -2044,8 +2086,7 @@ bool BattleUnit::handleCollision(GameState &state, Collision &c)
 	auto projectile = c.projectile.get();
 	if (projectile)
 	{
-		auto partHit =
-		    determineBodyPartHit(projectile->damageType, c.position, projectile->velocity);
+		auto partHit = determineBodyPartHit(state, c.position);
 		// If hit in helmet with brainsucker attached -> hit brainsucker instead
 		if (brainSucker && partHit == BodyPart::Helmet)
 		{
@@ -2253,57 +2294,36 @@ void BattleUnit::updateCloak(GameState &state [[maybe_unused]], unsigned int tic
 
 void BattleUnit::updateDisruptorShield(GameState &state, unsigned int ticks)
 {
-	// docs/original-game/findings/B3-G1-wounds-gadgets.md, "Disruptor Shield":
-	// FUN_00057A04 grants unit+0x256 (capacity) a flat +100 while a Disruptor Shield is worn and
-	// equipped, and tops unit+0x254 (current) up from the item's own charge, clamped to
-	// capacity. Calling this every tick would runaway capacity if applied additively each time,
-	// so it is treated here as a one-time grant on the rising edge of "a shield became
-	// available" (capacity was 0), which the bound "+100" flat bonus (not "+=100 forever") and
-	// the doc's own callout of a fresh equip-transfer support. Ongoing regen after that is the
-	// separate, explicitly bound +1/TICKS_PER_DISRUPTOR_SHIELD_REGEN below.
-	auto shield = agent->getFirstShield(state);
-	if (shield)
+	// TACP.EXE v1.0 FUN_00057A04 rebuilds the buffer from the carried shields: 100 points of
+	// capacity and the item's own charge for each one. FUN_00066474 then restores one point a
+	// second to the unit and to the first shield that is not full.
+	disruptorShieldCapacity = 0;
+	disruptorShieldCurrent = 0;
+	sp<AEquipment> charging;
+	for (auto &shield : agent->getShields(state))
 	{
-		if (disruptorShieldCapacity == 0)
+		disruptorShieldCapacity += DISRUPTOR_SHIELD_CAPACITY_BONUS;
+		disruptorShieldCurrent += shield->ammo;
+		if (!charging && shield->ammo < DISRUPTOR_SHIELD_CAPACITY_BONUS)
 		{
-			disruptorShieldCapacity = DISRUPTOR_SHIELD_CAPACITY_BONUS;
-			disruptorShieldCurrent =
-			    std::min(disruptorShieldCurrent + shield->ammo, disruptorShieldCapacity);
-		}
-		if (disruptorShieldCurrent < disruptorShieldCapacity)
-		{
-			disruptorShieldRegenTicksAccumulated += ticks;
-			while (disruptorShieldRegenTicksAccumulated >= TICKS_PER_DISRUPTOR_SHIELD_REGEN)
-			{
-				disruptorShieldRegenTicksAccumulated -= TICKS_PER_DISRUPTOR_SHIELD_REGEN;
-				disruptorShieldCurrent =
-				    std::min(disruptorShieldCurrent + 1, disruptorShieldCapacity);
-				// FUN_0006511C: the same dispatcher call that steps the unit-level buffer also
-				// "regenerates the shield item's own charge field (equipment-instance-table +10)
-				// by 1 per call, gated < 100" - the extracted max_ammo is that 100. Absorption
-				// already decrements this field (FUN_0006508C, in applyDamage), so regenerating
-				// only the buffer would let the two drift apart until FUN_00057A04's equip
-				// transfer re-read the stale item charge.
-				if (shield->ammo < shield->type->max_ammo)
-				{
-					shield->ammo++;
-				}
-			}
-		}
-		else
-		{
-			disruptorShieldRegenTicksAccumulated = 0;
+			charging = shield;
 		}
 	}
-	else if (disruptorShieldCapacity != 0 || disruptorShieldCurrent != 0)
+	disruptorShieldCurrent = std::min(disruptorShieldCurrent, disruptorShieldCapacity);
+	if (!charging)
 	{
-		// No worn/usable shield left to back the buffer - it has no source, so it collapses.
-		// FUN_00064FFC zeroes both fields on shield loss (bound structurally, exact removal
-		// trigger not confirmed); derived here from "no shield present" each tick rather than a
-		// specific unequip event hook.
-		disruptorShieldCapacity = 0;
-		disruptorShieldCurrent = 0;
 		disruptorShieldRegenTicksAccumulated = 0;
+		return;
+	}
+	disruptorShieldRegenTicksAccumulated += ticks;
+	while (disruptorShieldRegenTicksAccumulated >= TICKS_PER_DISRUPTOR_SHIELD_REGEN)
+	{
+		disruptorShieldRegenTicksAccumulated -= TICKS_PER_DISRUPTOR_SHIELD_REGEN;
+		if (charging->ammo < DISRUPTOR_SHIELD_CAPACITY_BONUS)
+		{
+			charging->ammo++;
+			disruptorShieldCurrent++;
+		}
 	}
 }
 

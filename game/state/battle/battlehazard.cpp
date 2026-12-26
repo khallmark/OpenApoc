@@ -615,35 +615,9 @@ void BattleHazard::applyEffect(GameState &state)
 		{
 			StateRef<BattleUnit> u = {
 			    &state, std::static_pointer_cast<TileObjectBattleUnit>(obj)->getUnit()->id};
-			// Determine direction of hit
-			Vec3<float> velocity = -position;
-			velocity -= Vec3<float>{0.5f, 0.5f, 0.5f};
-			velocity += u->position;
-			if (velocity.x == 0.0f && velocity.y == 0.0f)
-			{
-				velocity.z = 1.0f;
-			}
-			// Determine whether to hit head, legs or torso
-			auto cposition = u->position;
-			// Hit torso
-			if (sqrtf(velocity.x * velocity.x + velocity.y * velocity.y) > std::abs(velocity.z))
-			{
-				cposition.z += (float)u->getCurrentHeight() / 2.0f / 40.0f;
-			}
-			// Hit head
-			else if (velocity.z < 0)
-			{
-				cposition.z += (float)u->getCurrentHeight() / 40.0f;
-			}
-			else
-			{
-				// Legs are default already
-			}
-			// Apply
 			// TACP's recovered contact path raises a separate fire-intensity byte.
 			// Keep legacy direct unit damage until its decay/damage consumer is bound.
-			u->applyDamage(state, power, damageType,
-			               u->determineBodyPartHit(damageType, cposition, velocity),
+			u->applyDamage(state, power, damageType, u->pickBlastBodyPart(state, *damageType),
 			               DamageSource::Hazard);
 		}
 	}

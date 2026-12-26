@@ -19,7 +19,7 @@ reverse-engineering workspace and must not be copied into OpenApoc.
 - A projectile hitting a unit (`0x5F130`, v1.0 `0x5F72C`) rolls the damage as
   `power / 2 + random(power)`, i.e. 50% to 150% of the ammo's damage, the same as OpenApoc's
   `randDamage050150`. Damage types of one class (class 5 in the payload record) go to a separate
-  routine (`0x5FEA0`, not analysed); a few special types (0x1E..0x22) are handled apart. Everything
+  routine (`0x5FEA0`, v1.0 `0x60540`; see Stun below); a few special types (0x1E..0x22) are handled apart. Everything
   else goes to the damage routine below with the body part hit, then to the AI's damage tallies
   (`0x95880`).
 - The damage routine (`0x5F240`, v1.0 `0x5F860`) is also called from explosions and other effects
@@ -50,9 +50,9 @@ In order, for a hit of D points of damage type T on body part P:
    - otherwise D' = D x own modifier / 100; N loses `D' x 3 / N` points (to 0 when the loss is N or
      more); D = D' - N when D' > N, else 0.
 5. For unit kinds below 2 (byte +0x45) hit on parts 0, 2 or 3, D is capped at max health / 3.
-   Which of OpenApoc's body parts these numbers are is not mapped.
-6. A hit over max health / 8 makes a random roll that can set a flag for the hit (likely a fatal
-   wound; not analysed), unless a per-part flag on the unit (+0x52 + part) is set.
+   Those are the legs, left arm and right arm (1 is the body, 4 the head).
+6. A hit over max health / 8 (before the cap) wounds the part if a roll of 0..100 is below
+   D x 100 / max health and the part has no wound yet (+0x52 + part).
 7. D at or above the remaining health brings the unit down (`0x60080`, not analysed); otherwise D
    is taken off health and added to a damage total on the unit (+0x40). The player's units report
    being wounded when their health falls below 2/3 or 1/3 of max health (confidence: medium).
@@ -66,6 +66,14 @@ per hit grows as the armour wears, so after a few hits per part rolls start gett
 repeated fire kills an armoured soldier. M4000 AP rounds (damage 21, roll 10..31) work the same way,
 more slowly.
 
+## Stun (v1.0 `0x60540`)
+
+1. When the shield stops type T: D = D x shield modifier / 100 less the shield's points. The shield
+   loses nothing.
+2. Worn armour: D = D x armour modifier / 100 less the armour type's full rating, however worn the
+   item is. Natural armour: D = D x own modifier / 100 less what is left on the part. Neither wears.
+3. D = D x own modifier / 100, also after natural armour, and the unit's stun stops at 255.
+
 ## Comparison with OpenApoc (`BattleUnit::applyDamage`)
 
 - **Fixed 2026-12-03 (armour wear).** OpenApoc took the armour value off the modified damage and
@@ -74,21 +82,13 @@ more slowly.
   and the M4000 forever. Now worn armour loses `D' x 3 / A` on every hit (types that
   `dealsArmorDamage()`), is destroyed when that loss reaches A, and the hit is checked against A as
   it was before the hit.
-- **Own modifier after armour** (not fixed): OpenApoc does not apply the unit's own damage modifier
-  to what gets through worn armour. For human agent types this is likely 100% (not checked).
-- **Natural armour does not wear** in OpenApoc (it is the agent type's value, `AgentType::armor`);
-  the original keeps a per-unit value that wears as in step 4. Making it wear
-  needs a saved per-unit value. Humans have natural armour 0, so this only matters for aliens.
-- **Shield collapse** (not fixed): OpenApoc's shield takes the whole hit and the hit stops even when
-  the shield is destroyed; in the original the whole hit carries on when it is at least the
-  shield's remaining points.
-- **Max health / 3 cap** (step 5): not in OpenApoc.
+- **Fixed 2026-12-26.** The unit's own modifier behind worn armour, the cap (step 5), the shield's
+  modifier and several shields at once (step 2), the wound roll (step 6), stun, blasts and hit
+  location. Natural armour has worn since #148.
 - **Which damage types wear armour**: OpenApoc says all but stun, smoke, fire and psionic. The
   original's damage type numbers have not been mapped to OpenApoc's, so whether it matches is open.
 
 ## Open questions
 
-1. The separate routine for damage class 5 (`0x5FEA0`) and the special types 0x1E..0x22.
-2. The unit kind byte (+0x45) values and the body part numbering (steps 3 to 5).
-3. What the roll in step 6 sets.
-4. The per-type shield flag (`0x1B25FC`) and which types it lets through.
+1. The special types 0x1E..0x22.
+2. The per-type shield flag (`0x1B25FC`) and which types it lets through.

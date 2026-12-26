@@ -133,35 +133,7 @@ void BattleExplosion::damage(GameState &state, const TileMap &map, Vec3<int> pos
 					continue;
 				}
 				affectedUnits.insert(u);
-				// Determine direction of hit
-				Vec3<float> velocity = -position;
-				velocity -= Vec3<float>{0.5f, 0.5f, 0.5f};
-				velocity += u->position;
-				if (velocity.x == 0.0f && velocity.y == 0.0f)
-				{
-					velocity.z = 1.0f;
-				}
-				// Determine whether to hit head, legs or torso
-				auto cposition = u->position;
-				// Hit torso if coming from the side, not from above or below
-				if (sqrtf(velocity.x * velocity.x + velocity.y * velocity.y) > std::abs(velocity.z))
-				{
-					cposition.z += (float)u->getCurrentHeight() / 2.0f / 40.0f;
-				}
-				// Hit head if coming from above
-				else if (velocity.z < 0)
-				{
-					cposition.z += (float)u->getCurrentHeight() / 40.0f;
-				}
-				// Hit legs if coming from below
-				else
-				{
-					// Legs are default already
-				}
-				// Apply
-				u->applyDamage(state, damage, damageType,
-				               u->determineBodyPartHit(damageType, cposition, velocity),
-				               DamageSource::Impact, ownerUnit);
+				u->applyBlast(state, damage, damageType, ownerUnit);
 			}
 			else if (obj->getType() == TileObject::Type::Item)
 			{

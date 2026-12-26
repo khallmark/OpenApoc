@@ -39,6 +39,16 @@ enum class BodyPart
 	LeftArm,
 	RightArm,
 };
+// How TACP.EXE maps a hit to a body part (agent type record byte 0x45)
+enum class HitLayout
+{
+	// Head, body, arms and legs. Breathes smoke, so it always goes to the head.
+	Person,
+	// The same parts, without the weakness to smoke
+	Humanoid,
+	// Front, right, back, left and top, stored as legs, body, left arm, right arm and head
+	Creature,
+};
 enum class BodyState
 {
 	Standing,
@@ -171,6 +181,7 @@ class AgentType : public StateObject<AgentType>
 
 	std::map<BodyPart, int> armor;
 	StateRef<DamageModifier> damage_modifier;
+	HitLayout hitLayout = HitLayout::Person;
 
 	bool inventory = false;
 	// Only used if no inventory

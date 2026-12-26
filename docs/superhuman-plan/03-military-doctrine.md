@@ -236,13 +236,13 @@ Kept from the start: both Phoenix Hovercars (Bolter and Janitor) and the Valkyri
 
 Every unit that is not X-COM's is scaled when created: health, time units, stamina and reactions x1.16; natural armour x1.64; inaccuracy x0.84 `[EXE TD1-TD3]` [ENGINE game/state/shared/agent.cpp `applyBattleDifficulty`; tests/test_battle_original_rules.cpp]. That covers aliens, human guards, civilians, reinforcements and X-COM's base turrets. Guards wear no armour items; their armour is natural.
 
-A hit rolls 50% to 150% of weapon power, the target's damage modifier applies, then the armour of the body part is subtracted [ENGINE game/state/battle/battleunit.cpp]. An eighth of an explosive's damage lands as stun.
+A hit rolls 50% to 150% of weapon power, the target's damage modifier applies, then the armour of the body part is subtracted [ENGINE game/state/battle/battleunit.cpp]. A blast does exactly the power that reaches the tile, with no roll, to a random body part, and stuns that part with an eighth of it on top.
 
-> **Engine today (NA-WEAR, wear landed, cap open).** Natural armour loses `damage x 3 / armour` on every hit, like worn armour, and is gone when the loss reaches its value `[EXE TACP FUN_0005f860]`. Develop matches since [#148](https://github.com/khallmark/OpenAIpoc/pull/148). The same routine caps one hit on an X-COM agent's head, arms or legs at a third of maximum health; develop has no cap.
+> **Engine today (NA-WEAR).** Natural armour loses `damage x 3 / armour` on every hit, like worn armour, and is gone when the loss reaches its value `[EXE TACP FUN_0005f860]`. Develop matches since [#148](https://github.com/khallmark/OpenAIpoc/pull/148). The same routine caps one hit on the arms or legs of agents, civilians, human guards and the human-shaped aliens at a third of maximum health. A hit on the head or body has no cap, and neither has any hit on a turret, egg, worm, Brainsucker, Chrysalis, Popper or Queenspawn.
 
 ### 5.2 Hits to kill
 
-Mean body hits to kill, **before #148 / original rule, which develop now follows** `[DERIVED: 4,000 trials per cell, mean health, every hit on the body; the original column lets armour wear and omits the hit cap, unknown for aliens and guards; "never" = the best roll does not exceed the armour]`.
+Mean body hits to kill, **before #148 / original rule, which develop now follows** `[DERIVED: 4,000 trials per cell, mean health, every hit on the body; the original column lets armour wear; the hit cap never applies to the body; "never" = the best roll does not exceed the armour]`.
 
 | Weapon (power) | Anthropod 69 hp, armour 9 | Skeletoid 39, 26 | Multiworm 394, 13 | Egg 92, 8 | Psimorph 487, 16 | Megaspawn 301, 60 | Queenspawn 696, 49 | Cultist 46-58, 26 | Building security 46-58, 32 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -258,7 +258,7 @@ Mean body hits to kill, **before #148 / original rule, which develop now follows
 | Marsec High Explosive (120) | 1.2 / 1.2 | 1.1 / 1.1 | 4.7 / 4.4 | 1.4 / 1.4 | 6 / 5 | 6 / 5 | 12 / 8.5 | 1.2 / 1.2 | 1.3 / 1.3 |
 | Vortex Mine (150) | 1.1 / 1.1 | 1.0 / 1.0 | 3.8 / 3.6 | 1.3 / 1.3 | 4.7 / 4.3 | 4.4 / 4.0 | 8 / 7 | 1.1 / 1.1 | 1.1 / 1.1 |
 
-`[ENGINE agent_types.xml, agent_equipment.xml, damage_types.xml]`. Spitters (75 hp, armour 11) and Poppers (40, 11) fall like Anthropods. A Megaspawn's head and arms are 45 and 49, so Auto Cannon and Plasma get a little through there. Police are tougher than security (body 41). Micronoids (92 hp, no armour) take a fifth of Lawpistol, M4000 and Auto Cannon damage and half of Plasma: 13 Auto Cannon hits, 6 Plasma, 2.4 AP grenades.
+`[ENGINE agent_types.xml, agent_equipment.xml, damage_types.xml]`. Spitters (75 hp, armour 11) and Poppers (40, 11) fall like Anthropods. A Megaspawn's legs, arms and head are 45, 49 and 55, so Auto Cannon and Plasma get a little through on its limbs. Police are tougher than security (body 41). Micronoids (92 hp, no armour) take a fifth of Lawpistol, M4000 and Auto Cannon damage and half of Plasma: 13 Auto Cannon hits, 6 Plasma, 2.4 AP grenades.
 
 - **ML-17. Lethal kit** is an Auto Cannon with AP clips or a Megapol Plasma Gun, with AP grenades. A Lawpistol, M4000 or Laser Sniper counts only against Anthropods, Spitters, Poppers, Brainsuckers and worms; a Stun Grapple alone does not count. Launchers count for garrisons (they destroy loot), as 08 books them, and are required as objective breakers in alien buildings (6.4).
 - **Megaspawn and Queenspawn** need Marsec High Explosive, a Heavy Launcher, Vortex Mines or Devastators; until then avoid them (RS-31).
@@ -310,7 +310,7 @@ Economics, the score cap (EC-17) and the window (EC-18) are 01's; the start is 0
 | --- | --- | --- |
 | Button | RAID at a Temple of Sirius (six in the city). Exterminate is a sweep and yields no loot | [ENGINE buildingscreen.cpp] |
 | Relations | The launch makes X-COM's own view of the Cult hostile for the battle only. The Cult starts at -50 to -70, Hostile in 20 starts of 21: each guard killed costs it -5 and no one else objects. Never raid a sponsor | [EXE F-M11]; [ENGINE battleunit.cpp; gamestate.cpp `startGame`] |
-| Guards | 7 to 12, no civilians. Health 46 to 58; armour body 26, legs 29, arms 19; it wears with each hit since #148. Kit rises every Monday (EC-19) | [ENGINE organisation.cpp `getGuardCount`; agent_types.xml] |
+| Guards | 7 to 12, no civilians. Health 46 to 58; armour body 26, legs 26, arms 19, head 29; it wears with each hit since #148. Kit rises every Monday (EC-19) | [ENGINE organisation.cpp `getGuardCount`; agent_types.xml] |
 | Raiders | 8 with lethal kit, armour at half value or better. Guns first, AP grenades only away from the loot, no launchers (01). About 4 Auto Cannon or 6 Plasma body hits per guard | 5.2 |
 | Shielded guards | From the tier-9 Monday (EC-19) every guard wears a Personal Disruptor Shield: a buffer of 100 that swallows any hit smaller than what is left of it and regains 1 a second. The same guns serve, at about 6 Auto Cannon or 8 Plasma body hits per guard, if two raiders fire at one guard until he falls. Four weapon rows in ten are then Disruptor Guns (42), which pierce and wear Megapol armour. Raid on only with armour at full value and half as many clips again; otherwise stop | [ENGINE battleunit.cpp `applyDamage`, `updateDisruptorShield`]; `[DERIVED]`; starting value `[MEASURE]` |
 | Cargo | A craft with a Cargo Module must be at the temple or the haul is discarded | [ENGINE battle.cpp `exitBattle`] |
@@ -396,5 +396,5 @@ Nothing in this file is measured. By what a result would change:
 5. **Air**: hits per array, bikes lost, building hits per engagement and the relation they cost.
 6. **Stacked Senate drops** within 48 hours, and landings on a base per week.
 
-Binary leads that would change a rule here: which units the original's abort box lists; whose relation the post-sweep tier moves (F10); whether the hit cap covers aliens and guards (NA-WEAR); whether armour reduces stun; the original's incursion rate (F6, static only).
+Binary leads that would change a rule here: which units the original's abort box lists; whose relation the post-sweep tier moves (F10); the original's incursion rate (F6, static only).
 

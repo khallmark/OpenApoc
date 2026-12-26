@@ -44,10 +44,74 @@
 #include "library/strings_format.h"
 #include <algorithm>
 #include <ctime>
+#include <map>
 #include <random>
+#include <set>
 
 namespace OpenApoc
 {
+
+namespace
+{
+
+// Saves carry their own agent types. Those made before hitLayout existed load every type as a
+// Person, with the natural armour of head and legs swapped by the old extractor.
+void repairHitLayouts(GameState &state)
+{
+	const std::map<HitLayout, std::set<UString>> layouts = {
+	    {HitLayout::Humanoid,
+	     {"AGENTTYPE_ANTHROPOD", "AGENTTYPE_BUILDING_SECURITY", "AGENTTYPE_CHIEF_OF_POLICE",
+	      "AGENTTYPE_CORPORATE_HOOD", "AGENTTYPE_CULTIST", "AGENTTYPE_CULT_LEADER",
+	      "AGENTTYPE_GANGSTER", "AGENTTYPE_MEGASPAWN", "AGENTTYPE_POLICE", "AGENTTYPE_POLITICIAN",
+	      "AGENTTYPE_PSIMORPH", "AGENTTYPE_SKELETOID", "AGENTTYPE_SPITTER"}},
+	    {HitLayout::Creature,
+	     {"AGENTTYPE_BRAINSUCKER", "AGENTTYPE_CHRYSALIS", "AGENTTYPE_CORPORATE_BOSS",
+	      "AGENTTYPE_HYPERWORM", "AGENTTYPE_MULTIWORM", "AGENTTYPE_MULTIWORM_EGG",
+	      "AGENTTYPE_POPPER", "AGENTTYPE_QUEENSPAWN", "AGENTTYPE_X-COM_BASE_TURRET_DISRUPTOR",
+	      "AGENTTYPE_X-COM_BASE_TURRET_LASER"}}};
+	// Worn parts are only listed once hit, so a missing entry has to move as well
+	auto swapHeadAndLegs = [](std::map<BodyPart, int> &armour)
+	{
+		auto head = armour.extract(BodyPart::Helmet);
+		auto legs = armour.extract(BodyPart::Legs);
+		if (head)
+		{
+			head.key() = BodyPart::Legs;
+			armour.insert(std::move(head));
+		}
+		if (legs)
+		{
+			legs.key() = BodyPart::Helmet;
+			armour.insert(std::move(legs));
+		}
+	};
+	for (const auto &[layout, ids] : layouts)
+	{
+		for (const auto &id : ids)
+		{
+			auto type = state.agent_types.find(id);
+			if (type == state.agent_types.end() || type->second->hitLayout != HitLayout::Person)
+			{
+				continue;
+			}
+			type->second->hitLayout = layout;
+			swapHeadAndLegs(type->second->armor);
+			if (!state.current_battle)
+			{
+				continue;
+			}
+			for (auto &unit : state.current_battle->units)
+			{
+				if (unit.second->agent->type.id == id)
+				{
+					swapHeadAndLegs(unit.second->remainingNaturalArmour);
+				}
+			}
+		}
+	}
+}
+
+} // namespace
 
 GameState::GameState() : player(this) {}
 
@@ -401,6 +465,7 @@ void GameState::initState()
 	{
 		a.second->gravLiftSfx = battle_common_sample_list->gravlift;
 	}
+	repairHitLayouts(*this);
 	for (auto &a : this->agents)
 	{
 		a.second->leftHandItem = a.second->getFirstItemInSlot(EquipmentSlotType::LeftHand, false);

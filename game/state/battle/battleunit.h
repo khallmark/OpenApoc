@@ -76,6 +76,8 @@ static const unsigned CLOAK_TICKS_REQUIRED_UNIT = TICKS_PER_SECOND * 2;
 // docs/original-game/findings/B3-G1-wounds-gadgets.md "Disruptor Shield", FUN_00057A04
 // (bound-file 0xB24A8): while worn, grants unit+0x256 (capacity) a flat +100.
 static const int DISRUPTOR_SHIELD_CAPACITY_BONUS = 100;
+// TACP.EXE v1.0 0x606E8
+static const int MAX_STUN_DAMAGE = 255;
 // Same finding, FUN_0005797C/FUN_00012D3C: the item's own charge field is reset to 100 on a
 // full recharge (bound: battle load only, see Battle::initBattle - not periodic).
 static const int DISRUPTOR_SHIELD_MAX_CHARGE = 100;
@@ -748,17 +750,21 @@ class BattleUnit : public StateObject<BattleUnit>, public std::enable_shared_fro
 	Vec3<float> getThrownItemLocation() const;
 
 	// Determine body part hit
-	BodyPart determineBodyPartHit(StateRef<DamageType> damageType, Vec3<float> cposition,
-	                              Vec3<float> direction);
+	BodyPart determineBodyPartHit(GameState &state, Vec3<float> hitPosition) const;
+	// Explosions, fire and gas pick a part at random
+	BodyPart pickBlastBodyPart(GameState &state, const DamageType &damageType) const;
+	// Apply the part of an explosion that reaches this unit
+	void applyBlast(GameState &state, int power, StateRef<DamageType> damageType,
+	                StateRef<BattleUnit> attacker);
 
 	// Returns true if sound and doodad were handled by it
 	bool applyDamage(GameState &state, int power, StateRef<DamageType> damageType,
 	                 BodyPart bodyPart, DamageSource source,
 	                 StateRef<BattleUnit> attacker = nullptr);
 	// Apply damage directly (after all calculations)
-	void applyDamageDirect(GameState &state, int damage, bool generateFatalWounds,
-	                       BodyPart fatalWoundPart, int stunPower,
-	                       StateRef<BattleUnit> attacker = nullptr, bool violent = true);
+	void applyDamageDirect(GameState &state, int damage, bool fatalWound, BodyPart fatalWoundPart,
+	                       int stunPower, StateRef<BattleUnit> attacker = nullptr,
+	                       bool violent = true);
 	// Calculate chance of resisting psi-damage and apply damage to morale
 	void applyMoraleDamage(int moraleDamage, int psiAttackPower, GameState &state);
 

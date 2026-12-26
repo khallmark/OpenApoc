@@ -251,18 +251,19 @@ Tier: 0 for `N` <= 50; `-((N-50)/20)` in integer division for `N` <= 250, so the
 ### 5.4 Damage, armour wear and the single-hit cap [NA-WEAR]
 
 **Rule.** [EXE] TACP damage routine `FUN_0005f860` (v1.0), for a hit of `D` points on body part `P` (the roll is 50-150% of the weapon's damage); clean-room notes in `doc/damage-spec.md`:
-1. *Shield.* The shield takes `D` x its modifier; if that is less than the shield's points the hit stops, otherwise the shield goes to 0 and the WHOLE hit carries on.
+1. *Shield.* The shield takes `D` x its modifier; if that is less than the shield's points the hit stops, otherwise the shield goes to 0 and the whole modified hit carries on. The shield's modifiers are row 16 of the modifier table (50 for most weapons, 25 for toxin, 0 for stun). Every shield carried adds 100 points; absorbed damage empties and destroys them in turn, and a break destroys them all (`0x57A04`, `0x6508C`, `0x64FFC`).
 2. *Worn armour* (unit kind byte +0x45 = 0: X-COM agents and civilians). With an armour item of current value `A` on `P`: `D'` = `D` x the armour's modifier for the damage type / 100; the armour loses `D' x 3 / A` points (integer) on EVERY hit, whether or not it gets through, and is destroyed when that loss is `A` or more; the hit does nothing if `D'` <= `A` (the value before this hit), else `(D' - A)` x the unit's own modifier gets through. A hit with `3 D'` < `A` wears nothing (Megapol body 45: hits below 15). With no item on the part there is no armour at all.
 3. *Natural armour* (other kinds: aliens, human organisation guards, the turret). The unit holds its own value `N` per part: `D'` = `D` x own modifier / 100; `N` loses `D' x 3 / N` (to 0 when the loss is `N` or more); `D' - N` gets through when `D'` > `N`. So sustained fire wears natural armour down exactly as it wears a suit.
-4. *Cap.* For unit kinds below 2, a hit on parts 0, 2 or 3 is capped at max health / 3 (`0x5fc40-0x5fc74`). Kind 0 is X-COM, so an agent cannot lose more than a third of max health to one hit on those parts. Whether aliens and guards are kind 1 (also capped) is unknown; the turret is kind 2 (not capped). Which body parts 0, 2 and 3 are is not mapped.
+4. *Cap.* For unit kinds below 2, a hit on parts 0, 2 or 3 is capped at max health / 3 (`0x5fc40-0x5fc74`). Part 0 is the legs, 1 the body, 2 and 3 the left and right arm, 4 the head (`0x63B34`). Kind 0 is X-COM, civilians and the Micronoid; kind 1 is human guards, Anthropod, Skeletoid, Spitter, Megaspawn and Psimorph. Kind 2 is the turret and the other aliens; it is not capped, and its parts are front, right, back, left, top and bottom.
 
-Not analysed: the separate routine for stun-class damage (`0x5FEA0` in the GOG build), so whether armour reduces stun in the original is unknown.
+5. *Wound.* A hit over max health / 8, before the cap, wounds the part with a chance of `D` / max health, unless that part is already wounded (`0x5FBDF`).
+6. *Stun* has its own routine (`0x60540`). A shield takes its points off and loses nothing. Worn armour stops stun with its full rating and does not wear; the unit's own modifier applies behind worn armour, and both before and after natural armour. The total stops at 255.
+7. *Blasts* have no roll: they do the power that reaches the tile to a random part, and explosives above 8 also stun that part with an eighth of it (`0x7E2CD`).
+8. *Hit location* (`0x63B34`). Standing: legs below 1/2 of the height, head above 4/5. Kneeling: 2/5 and 3/4. Between them an arm from the side, else the body. Prone: legs from behind, body from the side, and from the front the head or either arm, a third each.
 
-**Engine today.** [ENGINE] Worn-armour wear matches since `9c234392` (`BattleUnit::applyDamage`, state/battle/battleunit.cpp; test `armour_wears_on_hits_it_stops`); worn armour is never repaired, and the enzyme debuff and fire on dropped items lower it further. The shield collapse also matches (tests/test_battle_disruptor_shield.cpp). Natural armour wears per unit and body part since [#148](https://github.com/khallmark/OpenAIpoc/pull/148) (after the baseline; test `natural_armour_wears`). **Open, harsher (NA-WEAR parts 2 and 3):**
-- No max health / 3 cap on hits to X-COM agents.
-- The unit's own modifier is not applied to what gets through worn armour (likely 100% for humans; not checked).
+**Engine today.** [ENGINE] Worn-armour wear matches since `9c234392` (`BattleUnit::applyDamage`, state/battle/battleunit.cpp; test `armour_wears_on_hits_it_stops`); worn armour is never repaired, and the enzyme debuff and fire on dropped items lower it further. The shield collapse also matches (tests/test_battle_disruptor_shield.cpp). Natural armour wears per unit and body part since [#148](https://github.com/khallmark/OpenAIpoc/pull/148) (after the baseline; test `natural_armour_wears`). Rules 1 and 4 to 8 match too, with a test each in `test_battle_original_rules`. The extractor used to swap head and leg armour.
 
-What wear changed at `d` = 4, mean hits to kill, before #148 -> original rule [DERIVED from the listing rule with every hit on one part, so an upper bound on what wear gives back]: Lawpistol on a Cultist (46-58 HP, armour 26) 22-28 -> about 7; M4000 on a Cultist 69-87 -> about 9; Lawpistol on Building Security (58 HP, armour 32) 148 -> 10.5; Lawpistol on a Skeletoid 19 -> 6.5; on a Megaspawn (301 HP, body armour 60) Lawpistol never -> 49, Auto Cannon AP never -> 24, Plasma Gun never -> 29 (body hits; a little gets through on head 45 and arms 49).
+What wear changed at `d` = 4, mean hits to kill, before #148 -> original rule [DERIVED from the listing rule with every hit on one part, so an upper bound on what wear gives back]: Lawpistol on a Cultist (46-58 HP, armour 26) 22-28 -> about 7; M4000 on a Cultist 69-87 -> about 9; Lawpistol on Building Security (58 HP, armour 32) 148 -> 10.5; Lawpistol on a Skeletoid 19 -> 6.5; on a Megaspawn (301 HP, body armour 60) Lawpistol never -> 49, Auto Cannon AP never -> 24, Plasma Gun never -> 29 (body hits; a little gets through on legs 45 and arms 49).
 
 **Strategy consequence.** Low-damage weapons now grind down armoured targets as in the original, but slowly: weapons whose roll beats the scaled armour (5.1) stay the better kit. X-COM's own suits wear on every hit of a third of their value or more and are never repaired, so armour is a consumable. Re-baseline before relaxing the kit rule.
 
@@ -493,7 +494,6 @@ Measured score profiles belong to `06-benchmark.md`; none exists yet for the bas
 
 | Fix key | Difference on develop | Entry |
 | --- | --- | --- |
-| NA-WEAR, parts 2 and 3 | X-COM has no max health / 3 cap per hit, and the unit's own modifier is not applied behind worn armour. | 5.4 |
 | F11b | The victim's organisation counts as its own ally: an extra -5 per kill. | 4.1 |
 | BD14a+BD16 | Losing a base kills every agent and craft present, even with a second base (original re-homes them). | 6.5 |
 | BD03 | Base-defence attackers are the building's whole crew, eggs and residents included (original: the UFO's crew minus three species). | 6.2 |
@@ -544,7 +544,6 @@ Measured score profiles belong to `06-benchmark.md`; none exists yet for the bas
 | Battle kind 4 (F09b) | [UNBOUND] | When `FUN_000ac348` kind 4 fires; its write goes in the persistent direction (organisation's view of X-COM to -60). |
 | Empty-building penalty gate | [UNBOUND] | Loop bound of `FUN_000b426c`: 13 bytes or the 14-slot record. |
 | Brainsucker Pod slot 13 | [UNBOUND] | Whether any writer fills it outside battle. |
-| Unit kind byte +0x45 per type; body parts 0, 2, 3 (NA-WEAR) | [UNBOUND] | Whether aliens and guards are kind 1 (single-hit cap applies) and which parts are capped. |
 | Stun-class damage | [UNBOUND] | TACP routine `0x5FEA0` (GOG-build address): does armour reduce stun. |
 | Alien Dimension unlock moment in the original | [UNBOUND] | `FUN_0006e098`: at the crossing or at a day change. |
 | Battle map size by unit count | [UNBOUND] in v1.0 | Upstream #1738 gives the rule for the GOG build only (size table at data `0xDFFBC`). |
