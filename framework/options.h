@@ -113,6 +113,7 @@ extern ConfigOptionBool optionAllowNearbyVehicleLootPickup;
 extern ConfigOptionBool optionAllowBuildingLootDeposit;
 extern ConfigOptionBool optionArmoredRoads;
 extern ConfigOptionBool optionVanillaCityControls;
+extern ConfigOptionBool optionOriginalCollapse;
 extern ConfigOptionBool optionCollapseRaidedBuilding;
 extern ConfigOptionBool optionScrambleOnUnintentionalHit;
 extern ConfigOptionBool optionMarketRight;

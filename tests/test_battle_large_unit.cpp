@@ -38,8 +38,11 @@
 #include "game/state/rules/battle/battleunitanimationpack.h"
 #include "game/state/rules/battle/battleunitimagepack.h"
 #include "game/state/rules/city/vehicletype.h"
+#include "game/state/shared/aequipment.h"
+#include "game/state/shared/agent.h"
 #include "game/state/tilemap/tile.h"
 #include "game/state/tilemap/tilemap.h"
+#include "game/state/tilemap/tileobject_battlemappart.h"
 #include "game/state/tilemap/tileobject_battleunit.h"
 #include "library/voxel.h"
 #include "tests/test_helpers.h"
@@ -563,6 +566,92 @@ static bool test_large_unit_los_any_tile()
 	return true;
 }
 
+// ---------------------------------------------------------------------------------------------
+// falling_floor_hits_who_is_under_it
+// ---------------------------------------------------------------------------------------------
+// By the original's rules (docs/original-game/findings/battle-collapse.md) a floor hurts the unit
+// it lands on by its size and the height of its fall, and never the unit that stood on it.
+static bool test_falling_floor_hits_who_is_under_it()
+{
+	auto &state = *g_state;
+	const StateRef<AgentType> android = {&state, "AGENTTYPE_X-COM_AGENT_ANDROID"};
+	ensureUnitAssetsLoaded(state, android);
+	auto battle = makeRealBattle(state, findAgentType(state, false));
+	TEST_REQUIRE(battle, "failed to create a real battle");
+	battle->originalCollapse = true;
+	auto &map = *battle->map;
+	const Vec3<int> cell{map.size.x / 2, map.size.y / 2, 0};
+	const auto place = [&](int level, int constitution)
+	{
+		const UString id = format("BATTLEMAPPART_TEST_FLOOR_{0}", constitution);
+		auto &type = state.battleMapTiles[id];
+		type = mksp<BattleMapPartType>();
+		type->type = BattleMapPartType::Type::Ground;
+		type->floor = true;
+		type->constitution = constitution;
+		type->size = 6;
+		type->damageModifier = {&state, "DAMAGEMODIFIER_TERRAIN_1_"};
+		auto part = mksp<BattleMapPart>();
+		part->type = {&state, id};
+		part->owner = state.getAliens();
+		part->position = Vec3<float>(cell.x + 0.5f, cell.y + 0.5f, level);
+		battle->map_parts.push_back(part);
+		map.addObjectToMap(part);
+		return part;
+	};
+	// Damage dealt by a floor that falls from its level to a unit on another one
+	const auto drop = [&](int floorLevel, int unitLevel)
+	{
+		for (auto it = battle->map_parts.begin(); it != battle->map_parts.end();)
+		{
+			const Vec3<int> at = (*it)->position;
+			if (at.x == cell.x && at.y == cell.y)
+			{
+				if ((*it)->tileObject)
+				{
+					(*it)->tileObject->removeFromMap();
+					(*it)->tileObject = nullptr;
+				}
+				it = battle->map_parts.erase(it);
+			}
+			else
+			{
+				++it;
+			}
+		}
+		place(0, 255);
+		auto floor = place(floorLevel, 200);
+		map.updateAllBattlescapeInfo();
+		auto unit = battle->spawnUnit(state, state.getPlayer(), android,
+		                              {cell.x + 0.5f, cell.y + 0.5f, unitLevel}, {0, 1});
+		for (auto &item : std::list<sp<AEquipment>>(unit->agent->equipment))
+		{
+			unit->agent->removeEquipment(state, item);
+		}
+		unit->falling = false;
+		unit->agent->modified_stats.health = unit->agent->current_stats.health = 1000;
+		floor->collapse(state);
+		for (int tick = 0; tick < 400 && !floor->destroyed; tick++)
+		{
+			floor->update(state, 1);
+			unit->update(state, 1);
+		}
+		const int damage = 1000 - unit->agent->modified_stats.health;
+		unit->tileObject->removeFromMap();
+		unit->tileObject = nullptr;
+		return damage;
+	};
+	// 48 after one level and 216 after three, give or take a fifth
+	for (int i = 0; i < 10; i++)
+	{
+		const int one = drop(1, 0), three = drop(3, 0), own = drop(2, 2);
+		TEST_CHECK(one >= 38 && one <= 57, "A fall of one level did {0} damage", one);
+		TEST_CHECK(three >= 172 && three <= 259, "A fall of three levels did {0} damage", three);
+		TEST_CHECK(own == 0, "The floor a unit stood on did {0} damage to it", own);
+	}
+	return true;
+}
+
 } // namespace
 
 int main(int argc, char **argv)
@@ -595,6 +684,7 @@ int main(int argc, char **argv)
 	    {"large_unit_path_rejects_narrow_gap", test_large_unit_path_rejects_narrow_gap},
 	    {"large_unit_no_ground_snag", test_large_unit_no_ground_snag},
 	    {"large_unit_los_any_tile", test_large_unit_los_any_tile},
+	    {"falling_floor_hits_who_is_under_it", test_falling_floor_hits_who_is_under_it},
 	});
 	g_state->current_battle = nullptr;
 	g_state.reset();

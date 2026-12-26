@@ -104,11 +104,10 @@ class BattleMapPartType : public StateObject<BattleMapPartType>
 	//  - Feature on a level below
 	std::set<Type> supportedByTypes;
 
-	// Unknowns from vanilla, can be 7 or 20
+	// "Gets support from" exactly as the original's map data stores it
 	int vanillaSupportedById = 0;
-	// Debug output to ensure our collapsible map system is working properly
 	// Expects only combinations found in vanilla files
-	int getVanillaSupportedById()
+	int getVanillaSupportedById() const
 	{
 		if (vanillaSupportedById)
 			return vanillaSupportedById;

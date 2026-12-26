@@ -198,16 +198,15 @@ void InitialGameStateExtractor::readBattleMapParts(
 		object->floating = entry.is_floating;
 		object->provides_support = entry.provides_support;
 
+		object->vanillaSupportedById = entry.gets_support_from;
 		int gets_support_from = 0;
 		switch (entry.gets_support_from)
 		{
 			// 32 is a mistake, it should read "0"
 			case 32:
 			case 0:
-				break;
 			case 7:
 			case 20:
-				object->vanillaSupportedById = entry.gets_support_from;
 				break;
 			// 30 is a mistake, it should read "1"
 			case 30:

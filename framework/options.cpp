@@ -136,6 +136,7 @@ void dumpOptionsToLog()
 	dumpOption(optionAllowBuildingLootDeposit);
 	dumpOption(optionArmoredRoads);
 	dumpOption(optionVanillaCityControls);
+	dumpOption(optionOriginalCollapse);
 	dumpOption(optionCollapseRaidedBuilding);
 	dumpOption(optionScrambleOnUnintentionalHit);
 	dumpOption(optionMarketRight);
@@ -465,6 +466,9 @@ ConfigOptionBool optionArmoredRoads("OpenApoc.NewFeature", "ArmoredRoads", tr("A
                                     true);
 ConfigOptionBool optionVanillaCityControls("OpenApoc.NewFeature", "OpenApocCityControls",
                                            tr("Improved city control scheme"), true);
+ConfigOptionBool optionOriginalCollapse("OpenApoc.NewFeature", "OriginalCollapse",
+                                        tr("Structures collapse by the original game's rules"),
+                                        true);
 ConfigOptionBool optionCollapseRaidedBuilding("OpenApoc.NewFeature", "CollapseRaidedBuilding",
                                               tr("Successful raid collapses building"), false);
 ConfigOptionBool

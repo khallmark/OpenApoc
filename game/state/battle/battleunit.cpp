@@ -9,6 +9,7 @@
 #include "game/state/battle/ai/unitaihelper.h"
 #include "game/state/battle/battle.h"
 #include "game/state/battle/battleitem.h"
+#include "game/state/battle/battlemappart.h"
 #include "game/state/gameevent.h"
 #include "game/state/gamestate.h"
 #include "game/state/rules/battle/battlecommonsamplelist.h"
@@ -2998,9 +2999,13 @@ void BattleUnit::updateMovementFalling(GameState &state, unsigned int &moveTicks
 	auto previousPosition = position;
 	auto newPosition = position;
 
+	// By the original's rules a unit falls no faster than the floor that gave way under it
+	const float acceleration = state.current_battle->originalCollapse && !launched
+	                               ? FALLING_ACCELERATION_ORIGINAL
+	                               : FALLING_ACCELERATION_UNIT;
 	while (fallTicksRemaining-- > 0)
 	{
-		velocity.z -= FALLING_ACCELERATION_UNIT;
+		velocity.z -= acceleration;
 		newPosition += this->velocity / (float)TICK_SCALE / VELOCITY_SCALE_BATTLE;
 	}
 

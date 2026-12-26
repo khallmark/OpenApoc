@@ -3,6 +3,7 @@
 #include "game/state/battle/battledoor.h"
 #include "game/state/battle/battlehazard.h"
 #include "game/state/battle/battleitem.h"
+#include "game/state/battle/battleunit.h"
 #include "game/state/gamestate.h"
 #include "game/state/rules/battle/battlemapparttype.h"
 #include "game/state/rules/battle/damage.h"
@@ -14,6 +15,7 @@
 #include "game/state/tilemap/tileobject_battleunit.h"
 #include "library/strings_format.h"
 #include <algorithm>
+#include <cmath>
 #include <set>
 
 namespace OpenApoc
@@ -34,6 +36,7 @@ void BattleMapPart::die(GameState &state, bool explosive, bool violently)
 	}
 
 	bool mustCheckForObjective = type->missionObjective;
+	const bool wasIndependent = type->independent_structure;
 
 	// If falling just cease to be, do damage
 	if (falling)
@@ -85,7 +88,7 @@ void BattleMapPart::die(GameState &state, bool explosive, bool violently)
 			// Destroy map part
 			else
 			{
-				if (explosive)
+				if (explosive && !state.current_battle->originalCollapse)
 				{
 					queueCollapse();
 				}
@@ -105,10 +108,14 @@ void BattleMapPart::die(GameState &state, bool explosive, bool violently)
 		ceaseDoorFunction();
 		ceaseSupportProvision();
 
+		if (state.current_battle->originalCollapse && !wasIndependent)
+		{
+			state.current_battle->queueCollapseCheck(position);
+		}
 		// Re-establish support for this if still alive
 		if (isAlive())
 		{
-			if (!findSupport())
+			if (!state.current_battle->originalCollapse && !findSupport())
 			{
 				queueCollapse();
 			}
@@ -209,6 +216,11 @@ bool BattleMapPart::applyDamage(GameState &state, int power, StateRef<DamageType
 		// unlike UFO1&2, which used 25-75
 		damage = randDamage050150(state.rng, damageType->dealDamage(power, type->damageModifier));
 	}
+	if (state.current_battle->originalCollapse)
+	{
+		applyOriginalDamage(state, damage);
+		return false;
+	}
 	if (damage <= type->constitution)
 	{
 		return false;
@@ -217,6 +229,21 @@ bool BattleMapPart::applyDamage(GameState &state, int power, StateRef<DamageType
 	// If we came this far, map part has been damaged and must cease to be
 	die(state, damageType->explosive);
 	return false;
+}
+
+void BattleMapPart::applyOriginalDamage(GameState &state, int damage)
+{
+	// TACP.EXE (ISO, non-4) file 0xBDF28: what the part doesn't absorb hits its damaged version.
+	const int constitution = type->constitution;
+	if (damage < constitution || constitution == 255)
+	{
+		return;
+	}
+	die(state);
+	if (tileObject && isAlive() && damage - constitution >= type->constitution)
+	{
+		die(state);
+	}
 }
 
 bool BattleMapPart::handleCollision(GameState &state, Collision &c)
@@ -1165,7 +1192,14 @@ void BattleMapPart::update(GameState &state, unsigned int ticks)
 	// Process falling
 	if (falling)
 	{
-		updateFalling(state, ticks);
+		if (state.current_battle->originalCollapse)
+		{
+			updateOriginalFalling(state, ticks);
+		}
+		else
+		{
+			updateFalling(state, ticks);
+		}
 		return;
 	}
 
@@ -1308,6 +1342,148 @@ void BattleMapPart::updateFalling(GameState &state, unsigned int ticks)
 	}
 
 	setPosition(state, newPosition);
+}
+
+sp<BattleUnit> BattleMapPart::findUnitBelow() const
+{
+	const int ticksFallen = std::lround(fallingSpeed / FALLING_ACCELERATION_ORIGINAL);
+	if (ticksFallen % TICKS_MULTIPLIER)
+	{
+		return nullptr;
+	}
+	// TACP.EXE (ISO, non-4) file 0xDF2E8 looks for units at every second unit of height it passes
+	// in a vanilla tick. It never looks where the part began, so whoever stood on it is safe from
+	// it.
+	const int tick = ticksFallen / TICKS_MULTIPLIER;
+	const int before = 124 * (tick - 1) * (tick - 1) / 2048, after = 124 * tick * tick / 2048;
+	const int last = before + (after - before) / 2 * 2;
+	if (last == before)
+	{
+		return nullptr;
+	}
+	const float fallen = FALLING_ACCELERATION_ORIGINAL * ticksFallen * (ticksFallen + 1) / 2 /
+	                     TICK_SCALE / VELOCITY_SCALE_BATTLE.z;
+	const float start = roundf(position.z + fallen);
+	// Walls fall along the edge of their tile
+	const float x = position.x - (type->type == BattleMapPartType::Type::LeftWall ? 0.5f : 0.0f);
+	const float y = position.y - (type->type == BattleMapPartType::Type::RightWall ? 0.5f : 0.0f);
+	const auto hit = tileObject->map.findCollision({x, y, start - (before + 2) / 40.0f},
+	                                               {x, y, std::max(0.0f, start - last / 40.0f)},
+	                                               {TileObject::Type::Unit});
+	if (!hit)
+	{
+		return nullptr;
+	}
+	auto unit = std::static_pointer_cast<TileObjectBattleUnit>(hit.obj)->getUnit();
+	// Whoever stood on the part falls just behind it, a few ticks' rounding aside.
+	const float unitFallen = unit->velocity.z * unit->velocity.z / FALLING_ACCELERATION_ORIGINAL /
+	                         2 / TICK_SCALE / VELOCITY_SCALE_BATTLE.z;
+	const bool stoodOnIt = unit->falling && unit->position.z + unitFallen > start - 0.1f;
+	return stoodOnIt ? nullptr : unit;
+}
+
+void BattleMapPart::updateOriginalFalling(GameState &state, unsigned int ticks)
+{
+	for (; ticks > 0; ticks--)
+	{
+		fallingSpeed += FALLING_ACCELERATION_ORIGINAL;
+		const auto to =
+		    position - Vec3<float>{0, 0, fallingSpeed / TICK_SCALE} / VELOCITY_SCALE_BATTLE;
+		if (to.z < 0)
+		{
+			destroyed = true;
+			die(state);
+			return;
+		}
+		setPosition(state, to);
+
+		// Only a ground or a unit stops a falling part. It passes through walls and features.
+		const auto unit = findUnitBelow();
+		if (unit || ((to.z - floorf(to.z)) * 40 <= 3 &&
+		             state.current_battle->getStandingPart(tileObject->getOwningTile()->position,
+		                                                   BattleMapPartType::Type::Ground)))
+		{
+			land(state, unit);
+			return;
+		}
+	}
+}
+
+void BattleMapPart::land(GameState &state, sp<BattleUnit> unit)
+{
+	// TACP.EXE (ISO, non-4) file 0xE0160
+	auto &battle = *state.current_battle;
+	const Vec3<int> cell = tileObject->getOwningTile()->position;
+	// The original moves a part once in each vanilla tick, so the last one counts in full.
+	const int ticksFallen = std::lround(fallingSpeed / FALLING_ACCELERATION_ORIGINAL);
+	const int vanillaTicksFallen = (ticksFallen + TICKS_MULTIPLIER - 1) / TICKS_MULTIPLIER;
+	const int speed = std::max(1, static_cast<int>(vanillaTicksFallen * 0.242f));
+	const int damage = speed * type->size * 4 * randBoundsInclusive(state.rng, 80, 120) / 100;
+	if (unit)
+	{
+		// Like a blast's, this damage is already rolled
+		unit->applyDamage(state, damage, {&state, "DAMAGETYPE_FALLING_OBJECT"},
+		                  unit->movement_mode == MovementMode::Running ? BodyPart::Helmet
+		                                                               : BodyPart::Body,
+		                  DamageSource::Blast);
+	}
+	if (type->explosion_power == 0)
+	{
+		StateRef<DamageType> smoke = {&state, "DAMAGETYPE_SMOKE"};
+		auto hazard = battle.placeHazard(state, owner, nullptr, smoke, position,
+		                                 smoke->hazardType->getLifetime(state), 2, 6);
+		if (hazard)
+		{
+			hazard->ticksUntilVisible = 0;
+		}
+	}
+	const StateRef<DamageType> impact = {&state, "DAMAGETYPE_EXPLOSIVE"};
+	for (const auto kind : {BattleMapPartType::Type::Ground, BattleMapPartType::Type::Feature})
+	{
+		if (auto part = battle.getStandingPart(cell, kind))
+		{
+			part->applyOriginalDamage(state,
+			                          impact->dealDamage(damage, part->type->damageModifier));
+		}
+	}
+
+	// File 0xE30F8: bigger parts leave bigger heaps, and what already lies there adds to them.
+	// Anything else in that place leaves no room for rubble.
+	const auto kind = type->type == BattleMapPartType::Type::Ground
+	                      ? BattleMapPartType::Type::Feature
+	                      : type->type;
+	if (!type->rubble.empty())
+	{
+		auto present = battle.getStandingPart(cell, kind);
+		size_t heap = type->size / 2;
+		const auto step = present
+		                      ? std::find(type->rubble.begin(), type->rubble.end(), present->type)
+		                      : type->rubble.end();
+		if (!present || step != type->rubble.end())
+		{
+			heap = std::min(type->rubble.size() - 1,
+			                heap + (present ? step - type->rubble.begin() : 0));
+			if (present)
+			{
+				present->type = type->rubble[heap];
+				present->setPosition(state, present->position);
+			}
+			else
+			{
+				auto rubble = mksp<BattleMapPart>();
+				rubble->damaged = true;
+				rubble->owner = owner;
+				rubble->position = Vec3<float>(cell) + Vec3<float>(0.5f, 0.5f, 0.0f);
+				rubble->type = type->rubble[heap];
+				battle.map_parts.push_back(rubble);
+				battle.map->addObjectToMap(rubble);
+			}
+			battle.queueVisionRefresh(cell);
+			battle.queuePathfindingRefresh(cell);
+		}
+	}
+	destroyed = true;
+	die(state);
 }
 
 Vec3<int> BattleMapPart::getTilePosition() const { return tileObject->getOwningTile()->position; }

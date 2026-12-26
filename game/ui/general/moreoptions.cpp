@@ -53,6 +53,7 @@ static const std::list<std::pair<UString, UString>> cityscapeList = {
 };
 
 static const std::list<std::pair<UString, UString>> battlescapeList = {
+    {"OpenApoc.NewFeature", "OriginalCollapse"},
     {"OpenApoc.NewFeature", "InstantExplosionDamage"},
     {"OpenApoc.NewFeature", "UFODamageModel"},
     {"OpenApoc.NewFeature", "GravliftSounds"},

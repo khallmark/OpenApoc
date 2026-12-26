@@ -25,6 +25,7 @@
 #include "game/state/rules/battle/battlecommonsamplelist.h"
 #include "game/state/rules/battle/battlemap.h"
 #include "game/state/rules/battle/battlemapparttype.h"
+#include "game/state/rules/battle/battlesupport.h"
 #include "game/state/rules/battle/battleunitanimationpack.h"
 #include "game/state/rules/battle/battleunitimagepack.h"
 #include "game/state/rules/battle/damage.h"
@@ -225,7 +226,16 @@ void Battle::initBattle(GameState &state, bool first)
 		return;
 	}
 	initialMapPartRemoval(state);
-	initialMapPartLinkUp();
+	originalCollapse = config().getBool("OpenApoc.NewFeature.OriginalCollapse");
+	if (originalCollapse)
+	{
+		// The original only looks at support where something breaks
+		map->updateAllBattlescapeInfo();
+	}
+	else
+	{
+		initialMapPartLinkUp();
+	}
 	for (auto &o : this->items)
 	{
 		o->tryCollapse();
@@ -602,6 +612,108 @@ void Battle::initialMapPartLinkUp()
 
 	mapref.updateAllBattlescapeInfo();
 	LogInfo("Link up finished!");
+}
+
+sp<BattleMapPart> Battle::getStandingPart(Vec3<int> position, BattleMapPartType::Type kind) const
+{
+	const auto type = TileObjectBattleMapPart::convertType(kind);
+	for (const auto &object : map->getTile(position)->ownedObjects)
+	{
+		if (object->getType() == type)
+		{
+			auto part = std::static_pointer_cast<TileObjectBattleMapPart>(object)->getOwner();
+			if (!part->falling && !part->destroyed)
+			{
+				return part;
+			}
+		}
+	}
+	return nullptr;
+}
+
+void Battle::queueCollapseCheck(Vec3<int> position)
+{
+	if (std::find(collapseChecks.begin(), collapseChecks.end(), position) == collapseChecks.end())
+	{
+		collapseChecks.push_back(position);
+	}
+}
+
+// TACP.EXE (ISO, non-4) file 0xE2A0C. A part that comes loose is checked around on the next pass,
+// so a collapse spreads by one ring of tiles in each vanilla tick.
+void Battle::updateCollapse(GameState &state, unsigned int ticks)
+{
+	constexpr int MAX_CHECKS_PER_PASS = 64;
+	constexpr int MAX_FALLING_PARTS = 112;
+	if (!originalCollapse)
+	{
+		return;
+	}
+	using Type = BattleMapPartType::Type;
+	const BattleSupportLookup lookup = [this](Vec3<int> position,
+	                                          Type kind) -> const BattleMapPartType *
+	{
+		const auto part = getStandingPart(position, kind);
+		return part ? &*part->type : nullptr;
+	};
+	for (collapseTicksAccumulated += ticks; collapseTicksAccumulated >= TICKS_MULTIPLIER;
+	     collapseTicksAccumulated -= TICKS_MULTIPLIER)
+	{
+		if (collapseChecks.empty())
+		{
+			continue;
+		}
+		auto falling =
+		    std::count_if(map_parts.begin(), map_parts.end(), [](const sp<BattleMapPart> &part)
+		                  { return part->falling && !part->destroyed; });
+		std::vector<Vec3<int>> released;
+		// Cells are left for the next pass when there is no room for more falling parts
+		bool room = true;
+		for (int i = 0; i < MAX_CHECKS_PER_PASS && room && !collapseChecks.empty(); i++)
+		{
+			const auto centre = collapseChecks.back();
+			for (int n = 0; n < 27 && room; n++)
+			{
+				const Vec3<int> cell = centre + Vec3<int>{n % 3 - 1, n / 3 % 3 - 1, n / 9 - 1};
+				if (cell.z < 1 || !map->tileIsValid(cell))
+				{
+					continue;
+				}
+				std::vector<sp<BattleMapPart>> loose;
+				for (const auto kind :
+				     {Type::Ground, Type::LeftWall, Type::RightWall, Type::Feature})
+				{
+					auto part = getStandingPart(cell, kind);
+					if (part && !isBattleMapPartSupported(map->size, lookup, cell, kind))
+					{
+						loose.push_back(part);
+					}
+				}
+				for (const auto &part : loose)
+				{
+					room = falling < MAX_FALLING_PARTS;
+					if (!room)
+					{
+						break;
+					}
+					falling++;
+					if (!part->type->independent_structure)
+					{
+						released.push_back(cell);
+					}
+					part->collapse(state);
+				}
+			}
+			if (room)
+			{
+				collapseChecks.pop_back();
+			}
+		}
+		for (const auto &cell : released)
+		{
+			queueCollapseCheck(cell);
+		}
+	}
 }
 
 enum class UnitSize
@@ -1870,6 +1982,7 @@ void Battle::update(GameState &state, unsigned int ticks)
 		auto d = *it++;
 		d->update(state, ticks);
 	}
+	updateCollapse(state, ticks);
 	for (auto &o : this->map_parts)
 	{
 		o->update(state, ticks);

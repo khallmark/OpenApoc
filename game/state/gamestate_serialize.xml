@@ -687,6 +687,9 @@
     <member>fireSchedulerRowY</member>
     <member>fireSchedulerRowZ</member>
     <member>fireSchedulerContactCounter</member>
+    <member>originalCollapse</member>
+    <member>collapseChecks</member>
+    <member>collapseTicksAccumulated</member>
     <member>participants</member>
     <member>leadershipBonus</member>
     <member>aiBlock</member>
