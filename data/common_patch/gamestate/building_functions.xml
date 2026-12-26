@@ -36,7 +36,6 @@
   <entry>
     <key>BUILDINGFUNCTION_ORGANIC_FACTORY</key>
     <value>
-      <spawnsUfos>true</spawnsUfos>
       <destroyedScore>250</destroyedScore>
     </value>
   </entry>

@@ -75,6 +75,7 @@
     <member>difficulty</member>
     <member>fundingTerminated</member>
     <member>nextInvasion</member>
+    <member>massAssaultArmed</member>
   </object>
   <object external="true">
     <name>BattleMapTileset</name>
@@ -1120,7 +1121,6 @@
     <member>prestige</member>
     <member>infiltrationSpeed</member>
     <member>detectionWeight</member>
-    <member>spawnsUfos</member>
     <member>destroyedScore</member>
     <member>ufopaedia_entry</member>
   </object>

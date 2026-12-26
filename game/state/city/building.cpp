@@ -850,11 +850,12 @@ void Building::detect(GameState &state, bool forced)
 	                                     {&state, Building::getId(state, shared_from_this())}));
 }
 
-void Building::alienGrowth(GameState &state)
+namespace
 {
-	// FUN_0006f3a8 (UFO2P file 0xD1A4C). Species are processed in the city alien table order and
-	// counts change in place, so aliens hatched earlier in the pass roll again later this hour
-	// (an egg can become a multiworm, then hyperworms, then chrysalises).
+// Every species of the city alien table in its order, then any others in `crew`.
+std::vector<StateRef<AgentType>> inSpeciesOrder(GameState &state,
+                                                const std::map<StateRef<AgentType>, int> &crew)
+{
 	static const char *const SPECIES_ORDER[] = {
 	    "AGENTTYPE_MULTIWORM_EGG",      "AGENTTYPE_BRAINSUCKER", "AGENTTYPE_MULTIWORM",
 	    "AGENTTYPE_HYPERWORM",          "AGENTTYPE_CHRYSALIS",   "AGENTTYPE_ANTHROPOD",
@@ -866,14 +867,23 @@ void Building::alienGrowth(GameState &state)
 	{
 		order.emplace_back(&state, id);
 	}
-	for (auto &pair : current_crew)
+	for (auto &pair : crew)
 	{
 		if (std::find(order.begin(), order.end(), pair.first) == order.end())
 		{
 			order.push_back(pair.first);
 		}
 	}
-	for (auto &type : order)
+	return order;
+}
+} // namespace
+
+void Building::alienGrowth(GameState &state)
+{
+	// FUN_0006f3a8 (UFO2P file 0xD1A4C). Species are processed in the city alien table order and
+	// counts change in place, so aliens hatched earlier in the pass roll again later this hour
+	// (an egg can become a multiworm, then hyperworms, then chrysalises).
+	for (auto &type : inSpeciesOrder(state, current_crew))
 	{
 		auto it = current_crew.find(type);
 		if (it == current_crew.end() || it->second <= 0)
@@ -1030,6 +1040,23 @@ void Building::relocateAliens(GameState &state)
 		e.second = 0;
 	}
 	detected = false;
+}
+
+void Building::depositAliens(GameState &state, const std::map<StateRef<AgentType>, int> &crew)
+{
+	// UFO2P FUN_0003a910 at 0x3ae7d: a building holds up to 100 of a species (FUN_0005fddc), and
+	// its aliens get a chance to spread after each species that lands.
+	static const int MAX_PER_SPECIES = 100;
+	for (auto &type : inSpeciesOrder(state, crew))
+	{
+		const auto landing = crew.find(type);
+		if (landing == crew.end() || landing->second <= 0)
+		{
+			continue;
+		}
+		current_crew[type] = std::min(current_crew[type] + landing->second, MAX_PER_SPECIES);
+		alienMovement(state);
+	}
 }
 
 void Building::alienMovement(GameState &state)
@@ -1251,6 +1278,12 @@ bool Building::isRuined() const
 		}
 	}
 	return value * 10 < originalValue;
+}
+
+bool Building::isAlienTarget(GameState &state) const
+{
+	return state.getAliens()->isRelatedTo(owner) != Organisation::Relation::Allied &&
+	       !owner->takenOver && !isRuined();
 }
 
 } // namespace OpenApoc

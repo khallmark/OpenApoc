@@ -109,6 +109,19 @@ void Organisation::takeOver(GameState &state, bool forced)
 	fw().pushEvent(event);
 }
 
+void Organisation::breakWithAliens(GameState &state)
+{
+	// UFO2P FUN_000b32ac at 0xb334e
+	const auto player = state.getPlayer();
+	const auto aliens = state.getAliens();
+	takenOver = false;
+	infiltrationValue = 0;
+	adjustRelationTo(state, player, 100.0f - getRelationTo(player));
+	// Other organisations react to a change of -50.
+	adjustRelationTo(state, aliens, -50.0f, true);
+	current_relations[aliens] = -100.0f;
+}
+
 Organisation::PurchaseResult
 Organisation::canPurchaseFrom(GameState &state, const StateRef<Building> &buyer, bool vehicle) const
 {

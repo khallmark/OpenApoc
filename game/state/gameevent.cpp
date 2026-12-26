@@ -399,8 +399,9 @@ GameLocationEvent::GameLocationEvent(GameEventType type, Vec3<int> location)
 {
 }
 GameDefenseEvent::GameDefenseEvent(GameEventType type, StateRef<Base> base,
-                                   StateRef<Organisation> organisation)
-    : GameEvent(type), base(base), organisation(organisation)
+                                   StateRef<Organisation> organisation,
+                                   std::map<StateRef<AgentType>, int> attackers)
+    : GameEvent(type), base(base), organisation(organisation), attackers(attackers)
 {
 }
 

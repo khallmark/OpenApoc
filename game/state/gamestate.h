@@ -148,6 +148,8 @@ class GameState : public std::enable_shared_from_this<GameState>
 	int difficulty = 0;
 	bool fundingTerminated = false;
 	uint64_t nextInvasion = 0;
+	// Set by winning the Control Chamber raid: the next incursion is a mass assault.
+	bool massAssaultArmed = false;
 
 	StateRefMap<AgentType> agent_types;
 	StateRefMap<AgentBodyType> agent_body_types;
@@ -277,6 +279,8 @@ class GameState : public std::enable_shared_from_this<GameState>
 	                               const std::array<bool, UFO2P_BASE_SLOT_COUNT> &knownToAliens,
 	                               int startSlot);
 	void invasion();
+	// Returns false if there are too few UFOs. Either way it is no longer armed.
+	bool launchMassAssault();
 
 	// Returns true if we can go at max speed (IE push all update loops to 5 minute intervals -
 	// causes insta-completion of all routes etc.

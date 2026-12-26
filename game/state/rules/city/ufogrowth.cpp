@@ -1,5 +1,4 @@
 #include "game/state/rules/city/ufogrowth.h"
-#include "game/state/city/building.h"
 #include "game/state/gamestate.h"
 
 namespace OpenApoc
@@ -46,27 +45,5 @@ sp<UFOGrowth> UFOGrowth::selectForWeek(const GameState &state, int week)
 		}
 	}
 	return fallback;
-}
-
-bool UFOGrowth::craftFactoryIntact(const GameState &state)
-{
-	bool sawFactory = false;
-	for (const auto &b : state.buildings)
-	{
-		if (!b.second || b.second->city.id != "CITYMAP_ALIEN")
-		{
-			continue;
-		}
-		if (b.second->function.id != "BUILDINGFUNCTION_ORGANIC_FACTORY")
-		{
-			continue;
-		}
-		sawFactory = true;
-		if (b.second->isAlive())
-		{
-			return true;
-		}
-	}
-	return !sawFactory;
 }
 }; // namespace OpenApoc

@@ -1642,6 +1642,12 @@ bool VehicleMission::isFinishedInternal(GameState &state, Vehicle &v)
 		case MissionType::Teleport:
 			return true;
 		case MissionType::AttackBuilding:
+			// UFO2P FUN_0005a918 at 0x5aca4: UFOs with orders left go on to another building.
+			if (targetBuilding && !targetBuilding->isAlive() && v.owner == state.getAliens())
+			{
+				targetBuilding = v.city->pickAlienTarget(state);
+				return !targetBuilding;
+			}
 			return targetBuilding &&
 			       (!targetBuilding->isAlive() || !v.canDamageBuilding(targetBuilding));
 		default:
@@ -2617,60 +2623,40 @@ void VehicleMission::start(GameState &state, Vehicle &v)
 				// Played deposit animation fully, place aliens in building and retreat
 				case 1:
 				{
-					bool depositAliens = !subvert;
-					if (subvert && targetBuilding->base)
+					auto base = targetBuilding->base;
+					if (base && (!subvert || base->knownToAliens))
 					{
-						if (targetBuilding->base->knownToAliens)
+						// UFO2P FUN_0003a910 at 0x3ae40 and 0x3b043: the crew attacks the base
+						// at once and none of it settles in the building.
+						if (targetBuilding->currentAgents.empty())
 						{
-							// Marked-base follow-up uses the normal infiltration completion path.
-							depositAliens = true;
+							base->die(state, false);
 						}
 						else
 						{
-							// UFO2P FUN_0007062c @ object-page file 0x6062B.
-							targetBuilding->base->knownToAliens = true;
+							// FUN_000ae1fc at 0xae3e2 leaves these three out of the fight.
+							auto attackers = v.type->crew_deposit;
+							for (auto &id : {"AGENTTYPE_MULTIWORM_EGG", "AGENTTYPE_CHRYSALIS",
+							                 "AGENTTYPE_QUEENSPAWN"})
+							{
+								attackers.erase({&state, id});
+							}
+							LogWarning("Base defence (UFO landing by {0}): {1}, {2} {3}",
+							           v.type->name, targetBuilding->name,
+							           state.gameTime.getLongDateString(),
+							           state.gameTime.getShortTimeString());
+							fw().pushEvent(new GameDefenseEvent(GameEventType::DefendTheBase, base,
+							                                    v.owner, attackers));
 						}
 					}
-					if (depositAliens)
+					else if (!subvert)
 					{
-						// Deposit aliens
-						for (auto &pair : v.type->crew_deposit)
-						{
-							targetBuilding->current_crew[pair.first] += pair.second;
-						}
-						if (targetBuilding->base)
-						{
-							if (!subvert && Base::alienExposureRollSucceeds(
-							                    randBoundsInclusive(state.rng, 0, 100), 1))
-							{
-								// UFO2P FUN_0005fddc @ object-page file 0x4FDDB.
-								targetBuilding->base->knownToAliens = true;
-							}
-							// Destroy empty base
-							if (targetBuilding->base->building->currentAgents.empty())
-							{
-								targetBuilding->base->die(state, false);
-							}
-							else
-							{
-								int deposited = 0;
-								for (auto &pair : v.type->crew_deposit)
-								{
-									deposited += pair.second;
-								}
-								LogWarning("Base defence (UFO deposit by {0}): {1}, {2} alien(s), "
-								           "{3} {4}",
-								           v.type->name, targetBuilding->name, deposited,
-								           state.gameTime.getLongDateString(),
-								           state.gameTime.getShortTimeString());
-								fw().pushEvent(new GameDefenseEvent(GameEventType::DefendTheBase,
-								                                    targetBuilding->base, v.owner));
-							}
-						}
-						else
-						{
-							targetBuilding->alienMovement(state);
-						}
+						targetBuilding->depositAliens(state, v.type->crew_deposit);
+					}
+					else if (base)
+					{
+						// UFO2P FUN_0007062c @ object-page file 0x6062B.
+						base->knownToAliens = true;
 					}
 					// Retreat
 					v.addMission(state, VehicleMission::snooze(state, v, TICKS_PER_SECOND));

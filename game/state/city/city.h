@@ -101,6 +101,8 @@ class City : public StateObject<City>, public std::enable_shared_from_this<City>
 	// Ordered list of building references. Buildings themselves are owned by
 	// GameState::buildings; this list tracks per-city membership.
 	std::vector<StateRef<Building>> buildings;
+	// UFO2P FUN_00070a2c: the first alien target from a random building on, or null.
+	StateRef<Building> pickAlienTarget(GameState &state) const;
 	std::vector<sp<Scenery>> scenery;
 	// The scenery parts that are collapsing or falling, the only ones Scenery::update changes.
 	// Not serialized: City::initCity rebuilds it from each part's own state.

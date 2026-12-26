@@ -179,13 +179,16 @@ sp<Battle> BattleMap::createBattle(GameState &state, StateRef<Organisation> oppo
 		// Base defense mission
 		map = {&state, "BATTLEMAP_37base"};
 
-		if (opponent == state.getAliens() && !aliens)
+		if (opponent == state.getAliens())
 		{
-			// Aliens beamed down or walked into our building
-			// They become current_crew!
-			aliens = &current_crew;
-			current_crew = building->current_crew;
-			building->current_crew.clear();
+			if (!aliens)
+			{
+				// Aliens beamed down or walked into our building
+				// They become current_crew!
+				aliens = &current_crew;
+				current_crew = building->current_crew;
+				building->current_crew.clear();
+			}
 		}
 		else
 		{

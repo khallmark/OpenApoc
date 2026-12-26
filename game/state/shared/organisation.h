@@ -198,6 +198,8 @@ class Organisation : public StateObject<Organisation>
 	StateRef<Building> pickRandomBuilding(GameState &state, StateRef<City> city) const;
 
 	void takeOver(GameState &state, bool forced = false);
+	// Ends a takeover and any infiltration, and makes the organisation an ally of X-COM.
+	void breakWithAliens(GameState &state);
 
 	PurchaseResult canPurchaseFrom(GameState &state, const StateRef<Building> &buyer,
 	                               bool vehicle) const;

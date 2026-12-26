@@ -1768,52 +1768,6 @@ static bool test_detection_weights_from_exe()
 	return true;
 }
 
-static bool test_organic_factory_gates_ufo_growth()
-{
-	auto &state = *g_state;
-	Building *factory = nullptr;
-	for (auto &b : state.buildings)
-	{
-		if (b.second && b.second->function.id == "BUILDINGFUNCTION_ORGANIC_FACTORY")
-		{
-			factory = b.second.get();
-			break;
-		}
-	}
-	TEST_REQUIRE(factory != nullptr, "BUILDINGFUNCTION_ORGANIC_FACTORY missing");
-	TEST_REQUIRE(factory->isAlive(), "organic factory should start alive");
-	TEST_REQUIRE(UFOGrowth::craftFactoryIntact(state), "intact while factory lives");
-
-	auto savedParts = factory->buildingParts;
-	factory->buildingParts.clear();
-	TEST_REQUIRE(!factory->isAlive(), "empty parts should kill the factory");
-	TEST_REQUIRE(!UFOGrowth::craftFactoryIntact(state), "destroyed factory must stop growth");
-
-	int before = 0;
-	for (auto &vp : state.vehicles)
-	{
-		if (vp.second && vp.second->city.id == "CITYMAP_ALIEN")
-		{
-			before++;
-		}
-	}
-	state.updateUfoGrowth();
-	int after = 0;
-	for (auto &vp : state.vehicles)
-	{
-		if (vp.second && vp.second->city.id == "CITYMAP_ALIEN")
-		{
-			after++;
-		}
-	}
-	TEST_REQUIRE(after == before, "updateUfoGrowth spawned {0} after factory death (was {1})",
-	             after, before);
-
-	factory->buildingParts = savedParts;
-	TEST_REQUIRE(UFOGrowth::craftFactoryIntact(state), "restored factory should be intact");
-	return true;
-}
-
 static bool test_ufo_incursion_table()
 {
 	auto &state = *g_state;
@@ -3586,7 +3540,6 @@ int main(int argc, char **argv)
 	    {"research_item_prereq_gates", test_research_item_prereq_gates},
 	    {"ufopaedia_alien_craft_group", test_ufopaedia_alien_craft_group},
 	    {"detection_weights_from_exe", test_detection_weights_from_exe},
-	    {"organic_factory_gates_ufo_growth", test_organic_factory_gates_ufo_growth},
 	    {"ufo_incursion_table", test_ufo_incursion_table},
 	    {"ufo_incursion_spawn_xy", test_ufo_incursion_spawn_xy},
 	    {"ufo_incursion_follow_type", test_ufo_incursion_follow_type},

@@ -60,16 +60,6 @@ std::shared_future<void> loadBattleBuilding(bool hotseat, sp<Building> building,
 		    StateRef<Vehicle> veh = {};
 
 		    const std::map<StateRef<AgentType>, int> *aliensRef = customAliens ? &aliens : nullptr;
-		    if (playerBase->building == building && aliensRef)
-		    {
-			    // Base defence is the one mission type BattleMap::createBattle staffs from
-			    // building->current_crew rather than from the alien list. Passing a list
-			    // sends it down the "enemy raid" branch instead, which spawns guards for
-			    // the alien org - and aliens have none, so nobody deploys. Hand the chosen
-			    // aliens over as the crew and let the crew branch run.
-			    building->current_crew = *aliensRef;
-			    aliensRef = nullptr;
-		    }
 		    const int *guardsRef = customGuards ? &guards : nullptr;
 		    const int *civiliansRef = customCivilians ? &civilians : nullptr;
 

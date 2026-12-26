@@ -17,16 +17,17 @@ namespace OpenApoc
 namespace
 {
 std::shared_future<void> loadBattleBase(sp<GameState> state, StateRef<Base> base,
-                                        StateRef<Organisation> attacker)
+                                        StateRef<Organisation> attacker,
+                                        std::map<StateRef<AgentType>, int> crew)
 {
 	auto loadTask = fw().threadPoolEnqueue(
-	    [base, state, attacker]() -> void
+	    [base, state, attacker, crew]() -> void
 	    {
 		    std::list<StateRef<Agent>> agents;
 		    StateRef<Vehicle> veh = {};
 
 		    bool hotseat = false;
-		    const std::map<StateRef<AgentType>, int> *aliens = nullptr;
+		    const std::map<StateRef<AgentType>, int> *aliens = crew.empty() ? nullptr : &crew;
 		    const int *guards = nullptr;
 		    const int *civilians = nullptr;
 
@@ -39,9 +40,10 @@ std::shared_future<void> loadBattleBase(sp<GameState> state, StateRef<Base> base
 } // namespace
 
 BaseDefenseScreen::BaseDefenseScreen(sp<GameState> state, StateRef<Base> base,
-                                     StateRef<Organisation> attacker)
+                                     StateRef<Organisation> attacker,
+                                     std::map<StateRef<AgentType>, int> crew)
     : Stage(), menuform(ui().getForm("city/basedefense")), state(state), base(base),
-      attacker(attacker)
+      attacker(attacker), crew(crew)
 {
 }
 
@@ -51,9 +53,10 @@ void BaseDefenseScreen::initiateDefenseMission(StateRef<Base> base, StateRef<Org
 {
 	bool isBuilding = true;
 	bool isRaid = false;
-	fw().stageQueueCommand({StageCmd::Command::REPLACEALL,
-	                        mksp<BattleBriefing>(state, attacker, base->building.id, isBuilding,
-	                                             isRaid, loadBattleBase(state, base, attacker))});
+	fw().stageQueueCommand(
+	    {StageCmd::Command::REPLACEALL,
+	     mksp<BattleBriefing>(state, attacker, base->building.id, isBuilding, isRaid,
+	                          loadBattleBase(state, base, attacker, crew))});
 }
 void BaseDefenseScreen::begin()
 {

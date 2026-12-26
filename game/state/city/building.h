@@ -52,7 +52,6 @@ class BuildingFunction : public StateObject<BuildingFunction>
 	int prestige = 0;
 	int infiltrationSpeed = 0;
 	int detectionWeight = 0;
-	bool spawnsUfos = false;
 	// Score credited to X-COM when a raid destroys an alien building of this function: the
 	// "Alien Buildings Destroyed" category. UFO2P reads it from a table indexed by the building's
 	// function (UFO2P non-4 file 0x191B7C, read at file 0x1159D8); data/common_patch carries them.
@@ -112,6 +111,7 @@ class Building : public StateObject<Building>, public std::enable_shared_from_th
 	void updateCargo(GameState &state);
 	void detect(GameState &state, bool forced = false);
 	void alienGrowth(GameState &state);
+	void depositAliens(GameState &state, const std::map<StateRef<AgentType>, int> &crew);
 	void alienMovement(GameState &state);
 	void relocateAliens(GameState &state);
 	static Vec2<int> boundsCenter(const Rect<int> &bounds);
@@ -133,6 +133,8 @@ class Building : public StateObject<Building>, public std::enable_shared_from_th
 	bool isAlive() const;
 	// Less than a tenth of the starting value stands. The Aliens leave such a building alone.
 	bool isRuined() const;
+	// The Aliens neither attack nor subvert an ally, a taken-over organisation or a ruin.
+	bool isAlienTarget(GameState &state) const;
 	bool occupied() const;
 
 	// Following members are not serialized, but rather are set in City::initCity method

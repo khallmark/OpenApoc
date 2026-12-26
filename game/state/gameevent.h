@@ -16,6 +16,7 @@ class Base;
 class Building;
 class Organisation;
 class Agent;
+class AgentType;
 class Battle;
 class ResearchTopic;
 class Lab;
@@ -89,8 +90,11 @@ class GameDefenseEvent : public GameEvent
   public:
 	StateRef<Base> base;
 	StateRef<Organisation> organisation;
+	// Who attacks. Empty when the organisation sends its guards.
+	std::map<StateRef<AgentType>, int> attackers;
 
-	GameDefenseEvent(GameEventType type, StateRef<Base> base, StateRef<Organisation> organisation);
+	GameDefenseEvent(GameEventType type, StateRef<Base> base, StateRef<Organisation> organisation,
+	                 std::map<StateRef<AgentType>, int> attackers = {});
 	~GameDefenseEvent() override = default;
 };
 

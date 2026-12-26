@@ -71,6 +71,20 @@ City::~City()
 	}
 }
 
+StateRef<Building> City::pickAlienTarget(GameState &state) const
+{
+	const size_t start = randBoundsExclusive(state.rng, size_t{0}, buildings.size());
+	for (size_t i = 0; i < buildings.size(); i++)
+	{
+		const auto &building = buildings[(start + i) % buildings.size()];
+		if (building->isAlienTarget(state))
+		{
+			return building;
+		}
+	}
+	return nullptr;
+}
+
 void City::initCity(GameState &state)
 {
 	if (this->map)

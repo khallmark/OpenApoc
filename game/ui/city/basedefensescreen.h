@@ -3,12 +3,14 @@
 #include "framework/stage.h"
 #include "game/state/stateobject.h"
 #include "library/sp.h"
+#include <map>
 
 namespace OpenApoc
 {
 
 class Form;
 class GameState;
+class AgentType;
 class Base;
 class Organisation;
 
@@ -20,11 +22,13 @@ class BaseDefenseScreen : public Stage
 	sp<GameState> state;
 	StateRef<Base> base;
 	StateRef<Organisation> attacker;
+	std::map<StateRef<AgentType>, int> crew;
 
 	void initiateDefenseMission(StateRef<Base> base, StateRef<Organisation> attacker);
 
   public:
-	BaseDefenseScreen(sp<GameState> state, StateRef<Base> base, StateRef<Organisation> attacker);
+	BaseDefenseScreen(sp<GameState> state, StateRef<Base> base, StateRef<Organisation> attacker,
+	                  std::map<StateRef<AgentType>, int> crew);
 	~BaseDefenseScreen() override;
 	// Stage control
 	void begin() override;

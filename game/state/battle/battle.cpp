@@ -3620,6 +3620,7 @@ void Battle::exitBattle(GameState &state)
 	// Event and result
 	// FIXME: IS there a better way to pass events? They get cleared if we just pushEvent() them!
 	bool victory = false;
+	bool freesMutants = false;
 	switch (state.current_battle->mission_type)
 	{
 		case Battle::MissionType::RaidAliens:
@@ -3647,6 +3648,12 @@ void Battle::exitBattle(GameState &state)
 					state.totalScore.alienBuildingsDestroyed += building->function->destroyedScore;
 				}
 				victory = building->victory;
+				// UFO2P FUN_000b32ac at 0xb3345 and 0xb33a6
+				freesMutants = building->function.id == "BUILDINGFUNCTION_FOOD_CHAMBER";
+				if (building->function.id == "BUILDINGFUNCTION_CONTROL_CHAMBER")
+				{
+					state.massAssaultArmed = true;
+				}
 				building->collapse(state);
 				for (auto v : returningVehicles)
 				{
@@ -3723,6 +3730,11 @@ void Battle::exitBattle(GameState &state)
 	}
 
 	state.current_battle = nullptr;
+
+	if (freesMutants)
+	{
+		StateRef<Organisation>{&state, "ORG_MUTANT_ALLIANCE"}->breakWithAliens(state);
+	}
 
 	// Remove all dead vehicles from the state
 	state.cleanUpDeathNote();

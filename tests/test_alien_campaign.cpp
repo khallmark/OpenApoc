@@ -1,6 +1,11 @@
 #include "framework/configfile.h"
 #include "framework/framework.h"
 #include "framework/logger.h"
+#include "game/state/battle/battle.h"
+#include "game/state/battle/battledoor.h"
+#include "game/state/battle/battlescanner.h"
+#include "game/state/battle/battleunit.h"
+#include "game/state/city/base.h"
 #include "game/state/city/building.h"
 #include "game/state/city/city.h"
 #include "game/state/city/scenery.h"
@@ -32,15 +37,41 @@ using namespace OpenApoc::TestHelpers;
 static UString g_common;
 static UString g_gamestate;
 
+// Loading a game takes about 150 MB that is never freed, so tests share one.
+static sp<GameState> g_game;
+
+struct OrganisationStart
+{
+	bool takenOver;
+	std::map<StateRef<Organisation>, float> relations;
+};
+static std::map<UString, OrganisationStart> g_organisations;
+
 // A started game whose only alien craft are the ones named here, all still in the dimension.
 static sp<GameState> gameWithFleet(const std::map<UString, int> &fleet,
                                    UFOIncursion::PrimaryMission mission)
 {
-	auto state = mksp<GameState>();
-	if (!loadStartedGameState(*state, g_common, g_gamestate))
+	if (!g_game)
 	{
-		return nullptr;
+		g_game = mksp<GameState>();
+		if (!loadStartedGameState(*g_game, g_common, g_gamestate))
+		{
+			g_game = nullptr;
+			return nullptr;
+		}
+		g_organisations.clear();
+		for (auto &org : g_game->organisations)
+		{
+			g_organisations[org.first] = {org.second->takenOver, org.second->current_relations};
+		}
 	}
+	auto state = g_game;
+	for (auto &org : state->organisations)
+	{
+		org.second->takenOver = g_organisations[org.first].takenOver;
+		org.second->current_relations = g_organisations[org.first].relations;
+	}
+	state->totalScore.craftShotDownUFO = 0;
 	std::vector<UString> old;
 	for (auto &v : state->vehicles)
 	{
@@ -68,6 +99,15 @@ static sp<GameState> gameWithFleet(const std::map<UString, int> &fleet,
 			                        0.0f);
 		}
 	}
+	return state;
+}
+
+// The same, for a test that leaves the game unfit for others.
+static sp<GameState> gameToWreck(const std::map<UString, int> &fleet,
+                                 UFOIncursion::PrimaryMission mission)
+{
+	auto state = gameWithFleet(fleet, mission);
+	g_game = nullptr;
 	return state;
 }
 
@@ -275,8 +315,8 @@ static bool test_infiltration_targets_are_near_the_gate()
 // (FUN_0006da88 at 0x6dd52, FUN_0003a910 at 0x3acf3). Package 18 gives its Scouts three.
 static bool test_craft_without_a_target_wander_then_leave()
 {
-	auto state = gameWithFleet({{"VEHICLETYPE_ALIEN_SCOUT", 3}, {"VEHICLETYPE_ALIEN_PROBE", 2}},
-	                           UFOIncursion::PrimaryMission::Infiltration);
+	auto state = gameToWreck({{"VEHICLETYPE_ALIEN_SCOUT", 3}, {"VEHICLETYPE_ALIEN_PROBE", 2}},
+	                         UFOIncursion::PrimaryMission::Infiltration);
 	TEST_REQUIRE(state, "no game");
 	for (auto &b : state->cities["CITYMAP_HUMAN"]->buildings)
 	{
@@ -411,7 +451,7 @@ static bool test_subversion_targets()
 // with it. The starting value in each .bld record equals the sum this engine computes.
 static bool test_ruined_buildings()
 {
-	auto state = gameWithFleet({}, UFOIncursion::PrimaryMission::Infiltration);
+	auto state = gameToWreck({}, UFOIncursion::PrimaryMission::Infiltration);
 	TEST_REQUIRE(state, "no game");
 	auto city = state->cities["CITYMAP_HUMAN"];
 	auto building = city->buildings.front();
@@ -436,6 +476,265 @@ static bool test_building_centre()
 	return true;
 }
 
+// The last step of a UFO's landing on a building, after its beam has played out.
+static void land(GameState &state, const UString &craft, StateRef<Building> building, bool subvert)
+{
+	Vehicle ufo;
+	ufo.type = {&state, craft};
+	ufo.owner = state.getAliens();
+	auto mission = VehicleMission::infiltrateOrSubvertBuilding(state, ufo, subvert, building);
+	mission.missionCounter = 1;
+	mission.start(state, ufo);
+}
+
+// FUN_0003a910 at 0x3ae7d: each species that lands gets its own chance to spread, and FUN_0005fddc
+// fills a building up to 100 of a species.
+static bool test_landed_aliens()
+{
+	auto state = gameWithFleet({}, UFOIncursion::PrimaryMission::Infiltration);
+	TEST_REQUIRE(state, "no game");
+	const StateRef<AgentType> spitter = {state.get(), "AGENTTYPE_SPITTER"};
+	StateRef<Building> target = {state.get(), "BUILDING_RESCUE_ONE"};
+	auto &buildings = state->cities["CITYMAP_HUMAN"]->buildings;
+	const auto clear = [&buildings]()
+	{
+		for (auto &b : buildings)
+		{
+			b->current_crew.clear();
+		}
+	};
+
+	clear();
+	target->current_crew[spitter] = 98;
+	target->depositAliens(*state, {{spitter, 4}});
+	int spitters = 0;
+	for (auto &b : buildings)
+	{
+		spitters += b->current_crew[spitter];
+	}
+	TEST_CHECK(spitters == 100, "4 spitters joined 98 and made {0}", spitters);
+
+	int landedApart = 0;
+	for (int run = 0; run < 100; run++)
+	{
+		clear();
+		// A Mothership lands 5 eggs, 4 anthropods, 6 skeletoids, 4 spitters and 5 poppers.
+		land(*state, "VEHICLETYPE_ALIEN_MOTHERSHIP", target, false);
+		int neighbours = 0;
+		for (auto &b : buildings)
+		{
+			neighbours += b.id != target.id && b->hasAliens();
+		}
+		landedApart += neighbours > 1;
+	}
+	TEST_CHECK(landedApart > 0, "no landing spreads to two buildings");
+	return true;
+}
+
+// FUN_0003a910 at 0x3ae40 and 0x3b043: a crew that lands on a base attacks it and does not move
+// in. A base with nobody in it is lost at once.
+static bool test_landing_on_a_base()
+{
+	for (bool subvert : {false, true})
+	{
+		auto state = gameToWreck({}, UFOIncursion::PrimaryMission::Infiltration);
+		TEST_REQUIRE(state, "no game");
+		TEST_REQUIRE(!state->player_bases.empty(), "no base");
+		const auto base = state->player_bases.begin()->second;
+		auto building = base->building;
+		TEST_REQUIRE(!building->currentAgents.empty(), "nobody is at the base");
+		building->current_crew.clear();
+		if (subvert)
+		{
+			land(*state, "VEHICLETYPE_ALIEN_PROBE", building, true);
+			TEST_CHECK(base->knownToAliens && !building->hasAliens(),
+			           "the first Subversion only finds the base");
+		}
+		for (int run = 0; run < 100; run++)
+		{
+			land(*state, "VEHICLETYPE_ALIEN_MOTHERSHIP", building, subvert);
+			TEST_REQUIRE(!building->hasAliens(), "the attackers moved into the base");
+			TEST_REQUIRE(base->knownToAliens == subvert, "the landing exposed the base");
+		}
+		TEST_CHECK(state->player_bases.size() == 1, "a base with agents was lost");
+		building->currentAgents.clear();
+		land(*state, "VEHICLETYPE_ALIEN_MOTHERSHIP", building, subvert);
+		TEST_CHECK(state->player_bases.empty(), "an empty base survived");
+	}
+	return true;
+}
+
+// The base is defended against the crew that landed, not against aliens that already live there.
+static bool test_base_attackers_are_the_landed_crew()
+{
+	auto state = gameToWreck({}, UFOIncursion::PrimaryMission::Infiltration);
+	TEST_REQUIRE(state, "no game");
+	auto building = state->player_bases.begin()->second->building;
+	const StateRef<AgentType> spitter = {state.get(), "AGENTTYPE_SPITTER"};
+	const StateRef<AgentType> anthropod = {state.get(), "AGENTTYPE_ANTHROPOD"};
+	building->current_crew.clear();
+	building->current_crew[spitter] = 7;
+	const std::map<StateRef<AgentType>, int> crew = {{anthropod, 3}};
+	std::list<StateRef<Agent>> agents;
+	Battle::beginBattle(*state, false, state->getAliens(), agents, &crew, nullptr, nullptr, nullptr,
+	                    building);
+	TEST_REQUIRE((bool)state->current_battle, "no battle");
+	int attackers = 0;
+	for (auto &u : state->current_battle->units)
+	{
+		if (u.second->owner == state->getAliens())
+		{
+			attackers++;
+			TEST_CHECK(u.second->agent->type == anthropod, "{0} attacks", u.second->agent->type.id);
+		}
+	}
+	TEST_CHECK(attackers == 3, "{0} attackers", attackers);
+	TEST_CHECK(building->current_crew[spitter] == 7, "{0} aliens left in the building",
+	           building->current_crew[spitter]);
+	state->current_battle = nullptr;
+	return true;
+}
+
+// Ends a raid on the alien building with its objectives destroyed.
+static void winRaid(GameState &state, const UString &building)
+{
+	auto battle = mksp<Battle>();
+	battle->mode = Battle::Mode::RealTime;
+	battle->mission_type = Battle::MissionType::RaidAliens;
+	battle->mission_location_building = {&state, building};
+	battle->currentActiveOrganisation = state.getPlayer();
+	battle->locationOwner = state.getAliens();
+	battle->participants = {state.getPlayer(), state.getAliens()};
+	battle->buildingDisabled = true;
+	state.current_battle = battle;
+	Battle::exitBattle(state);
+}
+
+static int inDimension(const GameState &state, const UString &type)
+{
+	return std::count_if(state.vehicles.begin(), state.vehicles.end(),
+	                     [&type](const auto &v)
+	                     {
+		                     return v.second->type.id == type && v.second->health > 0 &&
+		                            v.second->city.id == "CITYMAP_ALIEN";
+	                     });
+}
+
+// FUN_0006edac adds the week's craft, trims every type to its limit, and stops for good once the
+// Control Chamber raid is won. The Organic Factory has nothing to do with it.
+static bool test_ufo_growth()
+{
+	const UString probe = "VEHICLETYPE_ALIEN_PROBE";
+	const UString scout = "VEHICLETYPE_ALIEN_SCOUT";
+	auto state = gameToWreck({{scout, 18}}, UFOIncursion::PrimaryMission::Infiltration);
+	TEST_REQUIRE(state, "no game");
+	winRaid(*state, "BUILDING_ORGANIC_FACTORY");
+	StateRef<Building>{state.get(), "BUILDING_ORGANIC_FACTORY"}->buildingParts.clear();
+	state->updateUfoGrowth();
+	TEST_CHECK(inDimension(*state, probe) == 9, "{0} Probes after a week",
+	           inDimension(*state, probe));
+	TEST_CHECK(inDimension(*state, scout) == 15, "{0} Scouts, the limit is 15",
+	           inDimension(*state, scout));
+	winRaid(*state, "BUILDING_CONTROL_CHAMBER");
+	state->updateUfoGrowth();
+	TEST_CHECK(inDimension(*state, probe) == 9, "{0} Probes after the Control Chamber fell",
+	           inDimension(*state, probe));
+	return true;
+}
+
+// FUN_000b32ac at 0xb33a6 arms the assault and FUN_00070938 gathers it: 10 to 20 craft of every
+// type but the Probe, one of each type in turn.
+static bool test_mass_assault()
+{
+	const UString probe = "VEHICLETYPE_ALIEN_PROBE";
+	const UString scout = "VEHICLETYPE_ALIEN_SCOUT";
+	const UString bomber = "VEHICLETYPE_ALIEN_BOMBER";
+	auto state = gameToWreck({{probe, 15}, {scout, 15}, {bomber, 6}},
+	                         UFOIncursion::PrimaryMission::Infiltration);
+	TEST_REQUIRE(state, "no game");
+	winRaid(*state, "BUILDING_CONTROL_CHAMBER");
+	state->invasion();
+	auto scouts = launched(*state, scout);
+	auto bombers = launched(*state, bomber);
+	TEST_CHECK(launched(*state, probe).empty(), "Probes joined the assault");
+	TEST_CHECK(scouts.size() == 14 && bombers.size() == 6, "{0} Scouts and {1} Bombers attack",
+	           scouts.size(), bombers.size());
+	TEST_CHECK(inDimension(*state, scout) == 15, "{0} Scouts left in the dimension",
+	           inDimension(*state, scout));
+	std::set<UString> targets;
+	for (auto &ufo : scouts)
+	{
+		const auto m = findMission(*ufo, VehicleMission::MissionType::AttackBuilding);
+		TEST_REQUIRE(m && m->targetBuilding, "a Scout has nothing to attack");
+		TEST_CHECK(m->missionCounter == 21, "the attack ends after {0} moves", m->missionCounter);
+		targets.insert(m->targetBuilding.id);
+	}
+	TEST_CHECK(targets.size() > 1, "all Scouts attack the same building");
+
+	// Once only: the next incursion is an ordinary one, three Scouts and two Probes.
+	state->invasion();
+	TEST_CHECK(launched(*state, scout).size() == 17 && launched(*state, probe).size() == 2,
+	           "{0} Scouts and {1} Probes in the city", launched(*state, scout).size(),
+	           launched(*state, probe).size());
+
+	// Too few craft: an ordinary incursion comes at once and the assault is off.
+	state = gameToWreck({{probe, 9}, {scout, 9}}, UFOIncursion::PrimaryMission::Infiltration);
+	TEST_REQUIRE(state, "no game");
+	winRaid(*state, "BUILDING_CONTROL_CHAMBER");
+	state->invasion();
+	TEST_CHECK(launched(*state, scout).size() == 3 && launched(*state, probe).size() == 2,
+	           "{0} Scouts and {1} Probes in the city", launched(*state, scout).size(),
+	           launched(*state, probe).size());
+	TEST_CHECK(!state->massAssaultArmed, "the assault is still armed");
+	return true;
+}
+
+// FUN_0005a918 at 0x5aca4: a craft that has levelled its target goes on to another.
+static bool test_attackers_change_target()
+{
+	auto state =
+	    gameToWreck({{"VEHICLETYPE_ALIEN_SCOUT", 1}}, UFOIncursion::PrimaryMission::Infiltration);
+	TEST_REQUIRE(state, "no game");
+	sp<Vehicle> scout;
+	for (auto &v : state->vehicles)
+	{
+		if (v.second->type.id == "VEHICLETYPE_ALIEN_SCOUT" && v.second->health > 0)
+		{
+			scout = v.second;
+		}
+	}
+	TEST_REQUIRE(scout, "no Scout");
+	scout->city = {state.get(), "CITYMAP_HUMAN"};
+	auto building = scout->city->buildings.front();
+	auto mission = VehicleMission::attackBuilding(*state, *scout, building);
+	building->buildingParts.clear();
+	TEST_CHECK(!mission.isFinished(*state, *scout, false), "the attack is over");
+	TEST_CHECK(mission.targetBuilding && mission.targetBuilding != building,
+	           "the Scout still attacks the rubble");
+	return true;
+}
+
+// FUN_000b32ac at 0xb3345.
+static bool test_food_chamber_frees_the_mutants()
+{
+	auto state = gameToWreck({}, UFOIncursion::PrimaryMission::Infiltration);
+	TEST_REQUIRE(state, "no game");
+	StateRef<Organisation> mutants = {state.get(), "ORG_MUTANT_ALLIANCE"};
+	mutants->takeOver(*state, true);
+	winRaid(*state, "BUILDING_INCUBATOR_CHAMBER");
+	TEST_CHECK(mutants->takenOver, "the wrong raid freed the Mutant Alliance");
+	winRaid(*state, "BUILDING_FOOD_CHAMBER");
+	TEST_CHECK(!mutants->takenOver && mutants->infiltrationValue == 0,
+	           "taken over: {0}, infiltration {1}", mutants->takenOver, mutants->infiltrationValue);
+	TEST_CHECK(mutants->getRelationTo(state->getPlayer()) == 100 &&
+	               state->getPlayer()->getRelationTo(mutants) == 100,
+	           "relation to X-COM {0}, back {1}", mutants->getRelationTo(state->getPlayer()),
+	           state->getPlayer()->getRelationTo(mutants));
+	TEST_CHECK(mutants->getRelationTo(state->getAliens()) == -100, "relation to the Aliens {0}",
+	           mutants->getRelationTo(state->getAliens()));
+	return true;
+}
+
 int main(int argc, char **argv)
 {
 	config().addPositionalArgument("common", "Common gamestate to load");
@@ -453,7 +752,7 @@ int main(int argc, char **argv)
 		return EXIT_FAILURE;
 	}
 	Framework fw("OpenApoc", false);
-	return runTestSuite({
+	const int result = runTestSuite({
 	    {"damaged_craft_leave_at_package_percent", test_damaged_craft_leave_at_package_percent},
 	    {"escorts_launch_with_gear_for_the_score", test_escorts_launch_with_gear_for_the_score},
 	    {"infiltration_targets_are_near_the_gate", test_infiltration_targets_are_near_the_gate},
@@ -463,5 +762,16 @@ int main(int argc, char **argv)
 	    {"subversion_targets", test_subversion_targets},
 	    {"ruined_buildings", test_ruined_buildings},
 	    {"building_centre", test_building_centre},
+	    {"landed_aliens", test_landed_aliens},
+	    {"landing_on_a_base", test_landing_on_a_base},
+	    {"base_attackers_are_the_landed_crew", test_base_attackers_are_the_landed_crew},
+	    {"ufo_growth", test_ufo_growth},
+	    {"mass_assault", test_mass_assault},
+	    {"attackers_change_target", test_attackers_change_target},
+	    {"food_chamber_frees_the_mutants", test_food_chamber_frees_the_mutants},
 	});
+	// Before the framework goes
+	g_game = nullptr;
+	g_organisations.clear();
+	return result;
 }
