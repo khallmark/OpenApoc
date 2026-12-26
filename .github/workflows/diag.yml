@@ -4,43 +4,56 @@ on:
     branches: [diag-tile-renderer]
 permissions:
   contents: read
-  actions: read
 env:
   DEPS: libsdl2-dev cmake build-essential git libunwind8-dev libboost-locale-dev libboost-filesystem-dev libboost-program-options-dev qt6-base-dev libvorbis-dev ninja-build libegl-dev libgles-dev librsvg2-dev zlib1g-dev gcc-14 g++-14
 jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        submodules: recursive
+    - run: |
+        wget -q http://s2.jonnyh.net/pub/cd_minimal.iso.xz -O data/cd.iso.xz
+        echo "4e0e93a4110c2e52778d1468b96d02bd062324121773c345913ebf6852000631  data/cd.iso.xz" | sha256sum -c -
+        xz -d data/cd.iso.xz
+        sudo apt-get update -q && sudo apt-get install -yq $DEPS
+        CC=gcc-14 CXX=g++-14 cmake -S . -B "$RUNNER_TEMP/b" -DCMAKE_BUILD_TYPE=Release -GNinja -DUSE_PCH=ON
+        ninja -C "$RUNNER_TEMP/b" test_tile_renderer
+        tar -C "$RUNNER_TEMP/b" -czf t.tgz bin/test_tile_renderer mods tests/tile-fixture
+    - uses: actions/upload-artifact@v4
+      with:
+        name: t
+        path: t.tgz
+        retention-days: 1
   repeat:
+    needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60]
+        n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40]
     steps:
     - uses: actions/download-artifact@v4
       with:
         name: t
-        run-id: 51652159431
-        github-token: ${{ github.token }}
     - run: |
-        sudo apt-get update -q >/dev/null && sudo apt-get install -yq $DEPS >/dev/null
+        # A stalled mirror must not use up the job.
+        for try in 1 2 3; do
+          timeout 240 sudo sh -c "apt-get update -q && apt-get install -yq $DEPS" >/dev/null && break
+          sudo dpkg --configure -a || true
+        done
         tar xzf t.tgz
-        cpu=$(lscpu | sed -n 's/^Model name: *//p'); echo "DIAG cpu $cpu"
+        cpu=$(lscpu | sed -n 's/^Model name: *//p')
         export EGL_PLATFORM=surfaceless
         bad=0
-        for i in $(seq 5); do
-          # Every run compiles its shaders afresh, as the first run on a new runner does.
+        for i in $(seq 12); do
           rm -rf ~/.cache/mesa_shader_cache*
           s=$(date +%s.%N); r=0
           ./bin/test_tile_renderer "$PWD/mods/voxel/tiles.so" "$PWD/tests/tile-fixture" "$PWD/mods/live3d/tiles.so" >out.log 2>&1 || r=$?
           echo "DIAG run $i rc=$r $(echo "$(date +%s.%N)-$s" | bc)s cpu=$cpu"
           if [ $r != 0 ]; then bad=1; sed 's/^/DIAG out /' out.log | tail -40; fi
         done
-        lscpu | grep -E '^(Flags|Hypervisor|CPU\(s\)|Model|Stepping)' | sed 's/^/DIAG hw /'
-        if [ $bad = 1 ]; then
-          # Is it this machine every time, and does the width of its vectors matter?
-          for w in 128 256; do for i in 1 2 3; do
-            r=0; LP_NATIVE_VECTOR_WIDTH=$w ./bin/test_tile_renderer "$PWD/mods/voxel/tiles.so" "$PWD/tests/tile-fixture" "$PWD/mods/live3d/tiles.so" >out.log 2>&1 || r=$?
-            echo "DIAG width $w rc=$r cpu=$cpu"; [ $r = 0 ] || sed 's/^/DIAG out /' out.log | tail -5
-          done; done
-        fi
         exit $bad
