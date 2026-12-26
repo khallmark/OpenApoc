@@ -512,6 +512,35 @@ static bool test_battle_units_scale_with_difficulty()
 	return true;
 }
 
+// Reinforcements roll their equipment on arrival. Drawing a held item whose images are not
+// loaded crashed alien building raids, so every item has to be ready before any arrive.
+static bool test_reinforcement_items_can_be_drawn()
+{
+	auto &state = *g_state;
+	TEST_REQUIRE(!state.getAliens()->guard_types_reinforcements.empty(),
+	             "aliens have no reinforcement types");
+	auto battle = makeBattle(state, Battle::MissionType::RaidAliens);
+	battle->battle_map = {&state, "BATTLEMAP_40spawn"};
+	battle->size = {20, 20, 2};
+	battle->initBattle(state, true);
+	int drawable = 0;
+	for (auto &e : state.agent_equipment)
+	{
+		for (auto &pack : {e.second->held_image_pack, e.second->body_image_pack})
+		{
+			if (!pack.id.empty())
+			{
+				TEST_REQUIRE(state.battle_unit_image_packs.count(pack.id), "{0} needs {1}", e.first,
+				             pack.id);
+				drawable++;
+			}
+		}
+	}
+	TEST_REQUIRE(drawable > 0, "no item has battle images");
+	state.current_battle = nullptr;
+	return true;
+}
+
 int main(int argc, char **argv)
 {
 	config().addPositionalArgument("common", "Common gamestate to load");
@@ -546,6 +575,7 @@ int main(int argc, char **argv)
 	    {"stunned_objective_unit_is_neutralised", test_stunned_objective_unit_is_neutralised},
 	    {"building_battle_aliens_do_not_return", test_building_battle_aliens_do_not_return},
 	    {"battle_units_scale_with_difficulty", test_battle_units_scale_with_difficulty},
+	    {"reinforcement_items_can_be_drawn", test_reinforcement_items_can_be_drawn},
 	});
 	// The synthetic battles carry no mission location; ~GameState() would exit them.
 	g_state->current_battle = nullptr;

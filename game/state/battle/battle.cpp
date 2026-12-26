@@ -3824,6 +3824,17 @@ void Battle::loadImagePacks(GameState &state)
 		}
 	}
 
+	// Reinforcements arrive during the battle with equipment rolled then, so any item may be drawn.
+	if (std::any_of(participants.begin(), participants.end(),
+	                [](const auto &o) { return !o->guard_types_reinforcements.empty(); }))
+	{
+		for (const auto &e : state.agent_equipment)
+		{
+			imagePacks.insert(BattleUnitImagePack::getNameFromID(e.second->body_image_pack.id));
+			imagePacks.insert(BattleUnitImagePack::getNameFromID(e.second->held_image_pack.id));
+		}
+	}
+
 	for (auto &p : units)
 	{
 		auto &bu = p.second;
