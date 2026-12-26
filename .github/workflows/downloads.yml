@@ -1,0 +1,120 @@
+name: Downloads
+
+# Builds the Mac, Windows and Linux downloads from one revision. It uploads them to the
+# workflow run only. Putting them in a release is a separate, manual step.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['.github/workflows/downloads.yml', 'tools/release/**']
+
+permissions:
+  contents: read
+
+jobs:
+  data:
+    # Everything that is the same on all systems: the tables read from the original CD, and
+    # the 3D models from the model library.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libsdl2-dev libboost-locale-dev libboost-program-options-dev libvorbis-dev ninja-build libunwind-dev pipx
+          pipx install uv
+      - name: Download minimal cd image
+        run: |
+          curl -fsS --retry 3 http://s2.jonnyh.net/pub/cd_minimal.iso.xz -o data/cd.iso.xz
+          echo "4e0e93a4110c2e52778d1468b96d02bd062324121773c345913ebf6852000631  data/cd.iso.xz" | sha256sum -c -
+          xz -d data/cd.iso.xz
+      - name: Extract the game tables
+        run: |
+          cmake -S . -B build -GNinja -DCMAKE_BUILD_TYPE=Release -DENABLE_TESTS=OFF -DBUILD_LAUNCHER=OFF
+          cmake --build build --target extract-data mod-crashing-vehicles mod-offroad_vehicles
+          rm data/cd.iso
+      - name: Bake the 3D models
+        run: |
+          mkdir -p data/mods/live3d/battle
+          uv run tools/bake_live3d.py data/mods/live3d/models.dat
+          uv run tools/bake_battle_models.py data/mods/live3d/battle/models.dat
+          ls -l data/mods/live3d data/mods/live3d/battle
+      - run: git status --short --ignored
+      - run: tar -czf data.tar.gz data
+      - uses: actions/upload-artifact@v4
+        with:
+          name: data
+          path: data.tar.gz
+          compression-level: 0
+
+  windows:
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          path-type: inherit
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-SDL2 mingw-w64-ucrt-x86_64-boost mingw-w64-ucrt-x86_64-libvorbis
+            mingw-w64-ucrt-x86_64-qt6-base mingw-w64-ucrt-x86_64-qt6-tools mingw-w64-ucrt-x86_64-angleproject
+            mingw-w64-ucrt-x86_64-pkgconf zip
+      - name: Build
+        run: |
+          cmake -S . -B build -GNinja -DCMAKE_BUILD_TYPE=Release -DENABLE_TESTS=OFF -DEXTRACT_DATA=OFF \
+            -DBUILD_EXTRACTOR=OFF -DBUILD_IMAGEDUMP=OFF -DBUILD_SERIALIZATIONTOOL=OFF \
+            -DANGLE_DIR="$(cygpath -m /ucrt64)"
+          cmake --build build --target OpenApoc OpenApoc_Launcher OpenApoc_Live3d -- -k 0
+
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Install dependencies
+        run: |
+          brew install ninja pkg-config dylibbundler
+          git clone -q https://github.com/microsoft/vcpkg "$RUNNER_TEMP/vcpkg"
+          "$RUNNER_TEMP/vcpkg/bootstrap-vcpkg.sh" -disableMetrics
+          echo "VCPKG_ROOT=$RUNNER_TEMP/vcpkg" >> "$GITHUB_ENV"
+          tools/fetch_angle.sh
+      - name: Build
+        run: |
+          cmake -S . -B build -GNinja -DCMAKE_BUILD_TYPE=Release -DENABLE_TESTS=OFF -DEXTRACT_DATA=OFF \
+            -DBUILD_LAUNCHER=OFF -DUSE_SYSTEM_QT=ON -DBUILD_EXTRACTOR=OFF -DBUILD_IMAGEDUMP=OFF -DBUILD_SERIALIZATIONTOOL=OFF \
+            -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
+            -DVCPKG_OVERLAY_TRIPLETS="$PWD/cmake/vcpkg-triplets" -DVCPKG_TARGET_TRIPLET=arm64-osx-static
+          cmake --build build --target OpenApoc OpenApoc_Live3d
+          otool -L build/bin/OpenApoc.app/Contents/MacOS/OpenApoc build/mods/live3d/tiles.*
+
+  linux:
+    # The oldest runner, so that the build starts on older distributions too.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libsdl2-dev libboost-locale-dev libboost-program-options-dev libvorbis-dev ninja-build \
+            libunwind-dev qt6-base-dev libegl-dev libgles-dev libgl-dev g++-12
+      - name: Build
+        run: |
+          CC=gcc-12 CXX=g++-12 cmake -S . -B build -GNinja -DCMAKE_BUILD_TYPE=Release -DENABLE_TESTS=OFF -DEXTRACT_DATA=OFF \
+            -DBUILD_EXTRACTOR=OFF -DBUILD_IMAGEDUMP=OFF -DBUILD_SERIALIZATIONTOOL=OFF
+          cmake --build build --target OpenApoc OpenApoc_Launcher OpenApoc_Live3d
+          ldd build/bin/OpenApoc
