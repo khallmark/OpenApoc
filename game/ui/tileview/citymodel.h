@@ -78,8 +78,11 @@ struct Model
 		frustum(x, y, w, z, X, Y, W, Z, {side, side, side, side}, cap);
 	}
 };
+// A picture that a GLB names but cannot hold, because the paint comes from the player's own data.
+using Pictures = std::map<std::string, std::function<UV(double, double)>>;
 // A shape from the City's GLB models, by its name there. See cmake/CityModels.cmake.
-sp<Model> authored(const std::string &name);
+sp<Model> authored(const std::string &name, const Pictures &pictures = {});
+bool hasAuthored(const std::string &name);
 UV paint(int t, double x, double y, double z);
 Paint elevation(int t, int k);
 void extrusion(Model &m, double x, double X, const std::vector<UV> &profile,
@@ -131,9 +134,11 @@ class Builder
 	void district(Model &m, const Rows &rows, int type);
 	void modules();
 	void roads();
+	Pictures paving; // Of the roads and hills
 	void buildings();
 	void vegetation();
 	void transit();
+	void scenery();
 	void twinPlant(Model &shape, const Rows &rows);
 	void building(Model &shape, const Rows &rows, int type);
 	void architecture(Model &shape, const Rows &rows, int type);

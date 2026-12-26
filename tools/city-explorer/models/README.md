@@ -25,6 +25,7 @@ UFOpaedia art are only used to check shape and colour, and never enter Git.
 | `effects.glb` | The shapes those effects are drawn on: `flame`, `flash`, `ring` and `shield`. The file is the source, no script makes it |
 | `city-port.glb` | The towers, dishes, edge walls and shafts of the Space Port's lot, see [City parts](#city-parts). The file is the source, no script makes it |
 | `city-wall.glb` | The sections of the city wall, see [City parts](#city-parts). The file is the source, no script makes it |
+| `city-streets.glb`, `city-lanes.glb`, `city-bridges.glb`, `city-hills.glb` | The streets, worn streets, bridges with their ramps, and grass banks, see [City parts](#city-parts). `source/city_*_parts.py` makes them |
 | `curtain.glb` | The city wall's transparent air seal. `straight` and `bend` share the filament texture. Their origins sit on the cap, 14 units above the tile base. Rebuild `models.dat` with `tools/bake_live3d.py` after editing this file. |
 | `../fields.js` | Shields and cloaks, for this page, City, Battlescape and their ray tracers |
 | `old.js`, `old-craft.js` | The models the viewers drew before this library, shown beside the new ones and nowhere else |
@@ -266,8 +267,9 @@ The scene's `extras.openapoc` describes the file:
 
 ## City parts
 
-`city-wall.glb` and `city-port.glb` hold shapes of the city itself, which the game and the web City
-place by the original map. Edit it in Blender. These files are not library models:
+The `city-*.glb` files hold shapes of the city itself, which the game and the web City
+place by the original map. Edit `city-wall.glb` and `city-port.glb` in Blender, and the
+others in their scripts in `source/`. These files are not library models:
 they have no pictures, levels or `extras`, and `validate.mjs` does not read them.
 
 - One node is one shape, and the code finds it by its name. Nodes stand apart only
@@ -278,6 +280,14 @@ they have no pictures, levels or `extras`, and `validate.mjs` does not read them
 - The material `ink-26` is colour 26 of the game's palette. The paint is laid on
   from the player's own data, so the colour in the file is only a preview.
 - The numbers in `port-wall-484` and `port-dish-497` are the original map part each one stands for.
+- A node named `scenery-14` is the whole of original map part 14, with its turn. The
+  roads and hills need theirs. Any other part that no code builds takes its node when
+  there is one, and is drawn from its voxels when there is not.
+- A material that is not an ink names a picture, such as `straight` or `grass`. Its UVs
+  count that picture's own units, and the readers lay it on from the player's own data.
+  `tile` is the part's own sprite.
+- `compare_parts.py` shows a part beside its sprite and measures how far it leaves its
+  voxels, which still decide what clicks, shots and craft hit.
 - `COLOR_0` is the fixed light of a face, in grey. Its first corner counts.
 - Two triangles that follow each other and share the first and last corner of the
   first one are one quad. Indices and `COLOR_0` have 16 bits, and nothing is

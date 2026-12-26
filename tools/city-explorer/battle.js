@@ -98,13 +98,13 @@ const rnd=(s,k,j=0)=>{
  h^=h>>>15;h=Math.imul(h,0x27d4eb2f);h^=h>>>13;return (h>>>0)/4294967296;
 };
 const smooth=x=>{x=clamp(x,0,1);return x*x*(3-2*x)};
-const span=it=>it.high-it.low;
+const rise=it=>it.high-it.low;
 let cells;
 // Placements that stand up from the ground, indexed by city tile.
 function buildCells(){
  cells=Array.from({length:10000},()=>[]);
  instances.forEach((it,id)=>{
-  if(span(it)<6)return;
+  if(rise(it)<6)return;
   const r=it.radius*.8;
   for(let j=Math.max(0,(it.y-r)>>5);j<=Math.min(99,(it.y+r)>>5);j++)
    for(let i=Math.max(0,(it.x-r)>>5);i<=Math.min(99,(it.x+r)>>5);i++)cells[j*100+i].push(id);
@@ -195,7 +195,7 @@ function damageScene(rng,aId=-1,bId=-1,crash=0,scout=null){
  const shots=[],effects=[],scars=[],fires=[],falls=[],ruin=new Map();
  function wreck(id){
   let b=ruin.get(id);
-  if(!b){const it=instances[id];b={id,it,hp:(id===aId?1.6:1)*(6+span(it)*it.radius/60),hits:[],total:0,fall:Infinity,span:1,seed:rng(),burning:false};ruin.set(id,b)}
+  if(!b){const it=instances[id];b={id,it,hp:(id===aId?1.6:1)*(6+rise(it)*it.radius/60),hits:[],total:0,fall:Infinity,span:1,seed:rng(),burning:false};ruin.set(id,b)}
   return b;
  }
  function solid(x,y,z,t){
@@ -206,13 +206,13 @@ function damageScene(rng,aId=-1,bId=-1,crash=0,scout=null){
    const it=instances[id],r=it.radius*.8;
    if(Math.abs(x-it.x)>r||Math.abs(y-it.y)>r||z<it.low-1)continue;
    const b=ruin.get(id),c=b?progress(b,t):0;
-   if(z>it.low+span(it)*(1-c)+(c>0?6:0)){open=true;continue}
+   if(z>it.low+rise(it)*(1-c)+(c>0?6:0)){open=true;continue}
    if(best<0||it.radius<instances[best].radius)best=id;
   }
   return best>=0?{id:best}:open?null:{id:-1};
  }
  function topple(b,t){
-  b.fall=t;b.span=2.4+span(b.it)/70;falls.push(b);
+  b.fall=t;b.span=2.4+rise(b.it)/70;falls.push(b);
   const {it}=b;
   for(const f of fires)if(f.building===b.id)f.t1=Math.min(f.t1,t+.6);
   for(let i=0;i<3;i++)fires.push({t0:t+.6+i*.4,t1:Infinity,pos:[it.x+(rng()-.5)*it.radius*.7,it.y+(rng()-.5)*it.radius*.7,it.low+4],size:4+it.radius/9,seed:rng()*1e9|0});
@@ -252,7 +252,7 @@ function damageScene(rng,aId=-1,bId=-1,crash=0,scout=null){
 // The middle of the wall that looks at another building.
 function facing(it,to){
  const d=Math.hypot(to.x-it.x,to.y-it.y)||1,k=Math.min(1,it.radius*.7/d);
- return [it.x+(to.x-it.x)*k,it.y+(to.y-it.y)*k,it.low+span(it)*.5];
+ return [it.x+(to.x-it.x)*k,it.y+(to.y-it.y)*k,it.low+rise(it)*.5];
 }
 // Script the engagement: a Scout bombards the tallest downtown tower until
 // it falls, interceptors arrive, stray fire chews the skyline, and the downed
@@ -262,14 +262,14 @@ function stage(seed){
  const rng=()=>(state=Math.imul(state^state>>>15,0x2c1b3c6d)+0x6d2b79f5>>>0,rnd(state,0));
  const [dx,dy]=downtown,cx=32*dx+16,cy=32*dy+16;
  const near=(id,r)=>Math.hypot(instances[id].x-cx,instances[id].y-cy)<r;
- let tall=instances.map((_,id)=>id).filter(id=>span(instances[id])>=40&&near(id,560));
- if(tall.length<3)tall=instances.map((_,id)=>id).filter(id=>span(instances[id])>=16&&near(id,700));
+ let tall=instances.map((_,id)=>id).filter(id=>rise(instances[id])>=40&&near(id,560));
+ if(tall.length<3)tall=instances.map((_,id)=>id).filter(id=>rise(instances[id])>=16&&near(id,700));
  tall.sort((a,b)=>instances[b].high-instances[a].high);
  const aId=tall[0],A=instances[aId];
  const bId=tall.find(id=>{const d=Math.hypot(instances[id].x-A.x,instances[id].y-A.y);return d>180&&d<480})??tall[1],B=instances[bId];
  const gap=Math.hypot(B.x-A.x,B.y-A.y),ux=(B.x-A.x)/gap,uy=(B.y-A.y)/gap;
  const P=(a,b,z)=>[A.x+ux*a-uy*b,A.y+uy*a+ux*b,z];
- const doom=21,crash=25,wreckage=[B.x,B.y,B.low+span(B)*.6];
+ const doom=21,crash=25,wreckage=[B.x,B.y,B.low+rise(B)*.6];
  const route=spline([[0,...P(-650,260,150)],[2.5,...P(-260,120,125)],[5,...P(-40,150,115)],[7.5,...P(130,60,115)],
   [10,...P(60,-140,120)],[12.5,...P(-120,-90,125)],[15,...P(-80,130,120)],[17.5,...P(gap*.45,190,120)],
   [20,...P(gap*.75,-60,115)],[22.5,...P(gap+130,40,130)],[23.8,...P(gap+60,-60,B.high+25)],[crash,...wreckage]]);
@@ -335,7 +335,7 @@ function stage(seed){
   if(hit)impact(shot.t1,along(path,end),w,{...hit,from:along(path,end-60)});
   return shot;
  }
- const facade=it=>({point:[it.x+(rng()-.5)*it.radius*.9,it.y+(rng()-.5)*it.radius*.9,it.low+span(it)*(.25+.65*rng())]});
+ const facade=it=>({point:[it.x+(rng()-.5)*it.radius*.9,it.y+(rng()-.5)*it.radius*.9,it.low+rise(it)*(.25+.65*rng())]});
  const fallen=(id,t)=>(ruin.get(id)?.fall??Infinity)<=t;
  let forced=false;
  for(const c of crafts)for(const slot of c.slots){
@@ -616,7 +616,7 @@ function burn(f,t,lights){
 function topple(b,t,lights){
  const age=t-b.fall,it=b.it,s=Math.floor(b.seed*1e9),r=it.radius;
  if(age<0||age>12)return;
- if(age<.8)lights.push([it.x,it.y,it.low+span(it)*.4,r*5,[1,.6,.3].map(c=>c*2*(1-age/.8)**2)]);
+ if(age<.8)lights.push([it.x,it.y,it.low+rise(it)*.4,r*5,[1,.6,.3].map(c=>c*2*(1-age/.8)**2)]);
  for(let i=0;i<40;i++){
   const a=age-rnd(s,i)*1.2,life=7;if(a<0||a>life)continue;
   const angle=i/40*6.2832+rnd(s,i,1),reach=r*(.5+.7*rnd(s,i,2))+a*14*(1-a/14);
@@ -624,7 +624,7 @@ function topple(b,t,lights){
  }
  for(let i=0;i<36;i++){
   const life=4;if(age>life)continue;
-  const sx=it.x+(rnd(s,i,4)-.5)*r,sy=it.y+(rnd(s,i,5)-.5)*r,sz=it.low+span(it)*(.4+.6*rnd(s,i,6));
+  const sx=it.x+(rnd(s,i,4)-.5)*r,sy=it.y+(rnd(s,i,5)-.5)*r,sz=it.low+rise(it)*(.4+.6*rnd(s,i,6));
   const out=8+rnd(s,i,7)*20,dx=sx-it.x,dy=sy-it.y,l=Math.hypot(dx,dy)||1;
   const z=Math.max(it.low+1,sz+5*age-40*age*age);
   sprite(false,[sx+dx/l*out*age,sy+dy/l*out*age,z],1.4+rnd(s,i,8)*2.6,2,[.3,.28,.27],1,5,age/life,i,age*(3+5*rnd(s,i,9)));
@@ -743,7 +743,7 @@ function stageCity(){
  holeData=data;
  gl.uniform4fv(uniform('blasts'),data);gl.uniform1i(uniform('blastCount'),scars.length);
  gl.uniform4f(uniform('blastBox'),...box);
- const opened=intact?[]:scene.falls.filter(b=>t>=(b.open??b.fall)).sort((a,b)=>span(b.it)*b.it.radius-span(a.it)*a.it.radius).slice(0,8);
+ const opened=intact?[]:scene.falls.filter(b=>t>=(b.open??b.fall)).sort((a,b)=>rise(b.it)*b.it.radius-rise(a.it)*a.it.radius).slice(0,8);
  gl.uniform1i(uniform('openedCount'),opened.length);
  if(opened.length)gl.uniform4fv(uniform('opened'),opened.flatMap(({it})=>[it.x,it.y,it.radius+4,it.low]));
  gl.uniform1f(uniform('battleTime'),t);
@@ -924,8 +924,8 @@ function battleCamera(name){
  const {A,B}=scene;
  fit=false;angle=33*rad;
  if(name==='wide')frameWide();
- else if(name==='close'){X=A.x;Y=A.y;Z=A.low+span(A)*.45;tilt=22*rad;s=Math.min(innerWidth/320,innerHeight/230)}
- else{X=B.x;Y=B.y;Z=B.low+span(B)*.4;tilt=24*rad;angle=213*rad;s=Math.min(innerWidth/340,innerHeight/240)}
+ else if(name==='close'){X=A.x;Y=A.y;Z=A.low+rise(A)*.45;tilt=22*rad;s=Math.min(innerWidth/320,innerHeight/230)}
+ else{X=B.x;Y=B.y;Z=B.low+rise(B)*.4;tilt=24*rad;angle=213*rad;s=Math.min(innerWidth/340,innerHeight/240)}
  update();
  // update() clamps the pose; remember what it kept.
  framed=[X,Y,Z,angle,tilt,s];

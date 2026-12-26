@@ -265,8 +265,8 @@ void CityMesh::build()
 			bool replaced = scene.parts[p] != City3D::Part::Original;
 			bool reveal =
 			    !replaced && n &&
-			    ((n >= 72 && n <= 93) || n == 31 || n == 32 || n == 34 || (n >= 39 && n <= 41) ||
-			     n == 54 || n == 55 || scene.parts[p + offsets[dir]] == City3D::Part::Rebuilt);
+			    ((n >= 72 && n <= 93) || (n >= 31 && n <= 34) || (n >= 39 && n <= 42) || n == 54 ||
+			     n == 55 || scene.parts[p + offsets[dir]] == City3D::Part::Rebuilt);
 			// A replacement narrower than its hit box exposes another boundary.
 			// Keep the unmodified boundary for Projection and Voxels.
 			const int adjacent[] = {-1, n, 0};
@@ -340,8 +340,7 @@ void City3D::Instance::visit(std::vector<int> &cells) const
 		Point p[4];
 		for (int i = 0; i < 4; i++)
 			p[i] = world(q.points[i]);
-		const auto steps = [](Point a, Point b)
-		{
+		const auto steps = [](Point a, Point b) {
 			return 1 +
 			       int(std::max({std::abs(a.x - b.x), std::abs(a.y - b.y), std::abs(a.z - b.z)}) /
 			           8);
