@@ -1064,7 +1064,7 @@ for (const {id, count} of sets) {
             // Functions never compare equal, so compare what each act draws.
             const drawn=tl=>({...tl,acts:tl.acts.map(({draw,...act})=>[.1,.5,.9].map(k=>{
                 const out={sprites:[],beams:[],lights:[],items:[]};
-                draw(act.life*k,out);
+                draw(act.life*k,out,act.at);
                 return {...act,out};
             }))});
             assert(battle.acts.length>0);
