@@ -57,8 +57,7 @@
 !/models/legacy-craft.glb
 !/models/effects.glb
 !/models/curtain.glb
-!/models/city-wall.glb
-!/models/city-port.glb
+!/models/city-*.glb
 !/models/toronto/
 /models/toronto/*
 !/models/toronto/*.glb
@@ -68,6 +67,7 @@
 !/models/*.html
 !/models/checklist.py
 !/models/compare.py
+!/models/compare_parts.py
 !/models/dances.py
 !/models/dances/
 /models/dances/*

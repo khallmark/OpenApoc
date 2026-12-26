@@ -185,7 +185,7 @@ function mesh(){
     const neighborPos=pos+[1,-1,100,-100,10000][dir];
     const near=neighbors[dir];
     // At a map edge the linear offset can wrap to another row or floor.
-    const reveal=near&&!replaced.has(pos)&&((near>=72&&near<=93)||narrowDecks.has(near)||architecture.has(neighborPos)||vegetation.has(neighborPos));
+    const reveal=near&&!replaced.has(pos)&&((near>=72&&near<=93)||narrowDecks.has(near)||architecture.has(neighborPos)||lone.has(neighborPos)||vegetation.has(neighborPos));
     for(const other of reveal?[-1,neighbors[dir],0]:[-1,neighbors[dir]])for(const [d,u,v,w,h] of patches(t,dir,other)){
      const rear=(dir&1)?opposite(pos,dir>>1,d,u,v,w,h):t;
      const layer=reveal&&other===0?32:replaced.has(pos)||reveal&&other!==-1?16:0;
