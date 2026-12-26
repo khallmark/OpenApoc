@@ -738,6 +738,57 @@ static bool test_a_part_is_wounded_once_by_the_whole_hit()
 	return true;
 }
 
+// FUN_0005B4DC in real time, FUN_000BB7AC in turn based mode
+static bool test_weight_and_leg_wounds_slow_units()
+{
+	auto &state = *g_state;
+	auto battle = makeBattle(state, Battle::MissionType::RaidHumans);
+	auto load = mksp<AEquipmentType>();
+	load->id = "AEQUIPMENTTYPE_TEST_LOAD";
+	state.agent_equipment[load->id] = load;
+	struct Case
+	{
+		UString type;
+		int weight, wounds, speed, timeUnits;
+	};
+	// Strength 10 and 66 time units, which is a speed of 8. The expected values come from the
+	// original's formula: 66 x (1600 - L x L) / (1600 + L x L), and the same for 8.
+	const std::vector<Case> cases = {{"AGENTTYPE_X-COM_AGENT_HUMAN", 0, 0, 8, 66},
+	                                 {"AGENTTYPE_X-COM_AGENT_HUMAN", 0, 1, 7, 56},
+	                                 {"AGENTTYPE_X-COM_AGENT_HUMAN", 0, 3, 7, 56},
+	                                 {"AGENTTYPE_X-COM_AGENT_HUMAN", 20, 0, 5, 40},
+	                                 {"AGENTTYPE_X-COM_AGENT_HUMAN", 30, 0, 2, 18},
+	                                 {"AGENTTYPE_X-COM_AGENT_HUMAN", 30, 1, 1, 10},
+	                                 {"AGENTTYPE_X-COM_AGENT_HUMAN", 36, 0, 1, 10},
+	                                 {"AGENTTYPE_ANTHROPOD", 0, 1, 7, 56},
+	                                 {"AGENTTYPE_MULTIWORM", 0, 1, 8, 66}};
+	int index = 0;
+	for (const auto &c : cases)
+	{
+		auto unit = makeUnit(state, battle, state.getAliens(), {&state, c.type});
+		auto &agent = *unit->agent;
+		agent.equipment.clear();
+		agent.current_stats.strength = 10;
+		agent.current_stats.speed = 66;
+		load->weight = c.weight;
+		auto item = mksp<AEquipment>();
+		item->type = {&state, load->id};
+		agent.equipment.push_back(item);
+		agent.updateModifiedStats();
+		unit->fatalWounds[BodyPart::Legs] = c.wounds;
+		unit->fatalWounds[BodyPart::Body] = 1;
+		unit->beginTurn(state);
+		TEST_CHECK(unit->getMovementSpeed() == c.speed, "case {0}: speed {1}, want {2}", index,
+		           unit->getMovementSpeed(), c.speed);
+		TEST_CHECK(unit->initialTU == c.timeUnits, "case {0}: {1} time units, want {2}", index,
+		           unit->initialTU, c.timeUnits);
+		index++;
+	}
+	state.agent_equipment.erase(load->id);
+	state.current_battle = nullptr;
+	return true;
+}
+
 // FUN_00063B34
 static bool test_hit_location()
 {
@@ -980,6 +1031,7 @@ int main(int argc, char **argv)
 	     test_wearer_modifier_applies_behind_worn_armour},
 	    {"shields_add_up_and_break", test_shields_add_up_and_break},
 	    {"a_part_is_wounded_once_by_the_whole_hit", test_a_part_is_wounded_once_by_the_whole_hit},
+	    {"weight_and_leg_wounds_slow_units", test_weight_and_leg_wounds_slow_units},
 	    {"hit_location", test_hit_location},
 	    {"blasts", test_blasts},
 	    {"older_saves_get_the_right_parts", test_older_saves_get_the_right_parts},

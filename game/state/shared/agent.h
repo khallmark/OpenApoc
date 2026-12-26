@@ -175,6 +175,8 @@ class Agent : public StateObject<Agent>,
 	void addEquipment(GameState &state, Vec2<int> pos, sp<AEquipment> object);
 	void removeEquipment(GameState &state, sp<AEquipment> object);
 	void updateSpeed();
+	int getEncumbrance() const;
+	int slowByWeight(int speed) const;
 	void updatePsiDefence();
 	// Called when current stats were changed and modified stats need to catch up
 	void updateModifiedStats();

@@ -90,7 +90,6 @@ class AgentStats
 		restoreTU();
 	}
 	int getActualSpeedValue() const { return (speed + 4) / 8; }
-	int getMovementSpeed() const { return clamp(getActualSpeedValue(), 5, 14); }
 	int getDisplaySpeedValue() const { return 8 * getActualSpeedValue(); }
 	int time_units = 0;
 	void restoreTU() { time_units = speed; }

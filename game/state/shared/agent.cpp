@@ -818,24 +818,30 @@ void Agent::removeEquipment(GameState &state, sp<AEquipment> object)
 	updateIsBrainsucker();
 }
 
-void Agent::updateSpeed()
+int Agent::getEncumbrance() const
 {
 	int encumbrance = 0;
 	for (auto &item : equipment)
 	{
 		encumbrance += item->getWeight();
 	}
-	overEncumbred = current_stats.strength * 4 < encumbrance;
-	encumbrance *= encumbrance;
+	return encumbrance;
+}
 
+int Agent::slowByWeight(int speed) const
+{
+	const int encumbrance = getEncumbrance() * getEncumbrance();
 	// Expecting str to never be 0
-	int strength = current_stats.strength;
-	strength *= strength * 16;
+	const int strength = current_stats.strength * current_stats.strength * 16;
+	return ((strength + encumbrance) / 2 + speed * (strength - encumbrance)) /
+	       (strength + encumbrance);
+}
 
+void Agent::updateSpeed()
+{
+	overEncumbred = current_stats.strength * 4 < getEncumbrance();
 	// Ensure actual speed is at least "1"
-	modified_stats.speed = std::max(
-	    8, ((strength + encumbrance) / 2 + current_stats.speed * (strength - encumbrance)) /
-	           (strength + encumbrance));
+	modified_stats.speed = std::max(8, slowByWeight(current_stats.speed));
 }
 
 void Agent::updateModifiedStats()

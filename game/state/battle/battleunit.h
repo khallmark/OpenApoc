@@ -699,6 +699,9 @@ class BattleUnit : public StateObject<BattleUnit>, public std::enable_shared_fro
 
 	// Unit state queries
 
+	bool hasWoundedLegs() const;
+	// Speed on the map, before running or crawling
+	int getMovementSpeed() const;
 	// Returns true if the unit is dead
 	bool isDead() const;
 	// Returns true if the unit is unconscious and not dead

@@ -359,7 +359,7 @@ Vec3<float> BattleUnit::getVelocity() const
 		{
 			targetVelocity = glm::normalize(targetVelocity);
 			// Account for unit speed and movement state
-			float speedMult = agent->modified_stats.getMovementSpeed();
+			float speedMult = getMovementSpeed();
 			if (current_movement_state == MovementState::Running)
 			{
 				speedMult *= 2.0f;
@@ -1496,11 +1496,29 @@ void BattleUnit::beginTurn(GameState &state)
 	std::ignore = state;
 	tilesMoved = 0;
 	agent->modified_stats.restoreTU();
+	// TACP 0xBB80E
+	agent->modified_stats.time_units =
+	    std::max(10, agent->modified_stats.time_units - (hasWoundedLegs() ? 10 : 0));
 	initialTU = agent->modified_stats.time_units;
 	if (!missions.empty() && missions.front()->type == BattleUnitMission::Type::AcquireTU)
 	{
 		missions.front()->allowContinue = true;
 	}
+}
+
+bool BattleUnit::hasWoundedLegs() const
+{
+	const auto wounds = fatalWounds.find(BodyPart::Legs);
+	return agent->type->hitLayout != HitLayout::Creature && wounds != fatalWounds.end() &&
+	       wounds->second > 0;
+}
+
+// TACP FUN_0005b4dc. Only the unit's own speed is kept between 5 and 14 (0x1FC4B): weight and a
+// leg wound can slow it down to 1.
+int BattleUnit::getMovementSpeed() const
+{
+	const int ownSpeed = clamp(agent->current_stats.getActualSpeedValue(), 5, 14);
+	return std::max(1, agent->slowByWeight(ownSpeed) - (hasWoundedLegs() ? 1 : 0));
 }
 
 bool BattleUnit::isDead() const { return agent->isDead() || destroyed; }
@@ -2179,7 +2197,7 @@ void BattleUnit::update(GameState &state, unsigned int ticks)
 
 		// If not running we will consume these twice as fast, if prone thrice as
 		unsigned int moveTicksRemaining =
-		    ticks * agent->modified_stats.getMovementSpeed() * BASE_MOVETICKS_CONSUMPTION_RATE;
+		    ticks * getMovementSpeed() * BASE_MOVETICKS_CONSUMPTION_RATE;
 		unsigned int bodyTicksRemaining = ticks;
 		unsigned int handsTicksRemaining = ticks;
 		unsigned int turnTicksRemaining = ticks;
@@ -2979,8 +2997,8 @@ void BattleUnit::updateBody(GameState &state, unsigned int &bodyTicksRemaining)
 void BattleUnit::updateMovementFalling(GameState &state, unsigned int &moveTicksRemaining, bool &)
 {
 	// Falling consumes remaining move ticks
-	auto fallTicksRemaining = moveTicksRemaining / (agent->modified_stats.getMovementSpeed() *
-	                                                BASE_MOVETICKS_CONSUMPTION_RATE);
+	auto fallTicksRemaining =
+	    moveTicksRemaining / (getMovementSpeed() * BASE_MOVETICKS_CONSUMPTION_RATE);
 	moveTicksRemaining = 0;
 
 	if (collisionIgnoredTicks > 0)
@@ -3252,8 +3270,7 @@ void BattleUnit::updateMovementNormal(GameState &state, unsigned int &moveTicksR
 		// Bring all jumpers to constant speed so that we can align leg animation with the edge
 		if (target_body_state == BodyState::Jumping)
 		{
-			moveTicksConsumeRate =
-			    agent->modified_stats.getMovementSpeed() * BASE_MOVETICKS_CONSUMPTION_RATE / 15;
+			moveTicksConsumeRate = getMovementSpeed() * BASE_MOVETICKS_CONSUMPTION_RATE / 15;
 		}
 		// Running is twice as fast
 		else if (current_movement_state == MovementState::Running)
@@ -3401,8 +3418,8 @@ void BattleUnit::updateMovementJumping(GameState &state, unsigned int &moveTicks
 		    VELOCITY_SCALE_BATTLE;
 	}
 
-	auto jumpTicksRemaining = moveTicksRemaining / (agent->modified_stats.getMovementSpeed() *
-	                                                BASE_MOVETICKS_CONSUMPTION_RATE);
+	auto jumpTicksRemaining =
+	    moveTicksRemaining / (getMovementSpeed() * BASE_MOVETICKS_CONSUMPTION_RATE);
 	moveTicksRemaining = 0;
 	auto newPosition = position;
 	while (jumpTicksRemaining-- > 0)
