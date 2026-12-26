@@ -82,7 +82,9 @@ extern "C" void logFatalSignal(int sig)
 	reentered = 1;
 
 	const char *name = sig == SIGSEGV  ? "SIGSEGV (invalid memory access)"
+#ifdef SIGBUS // Windows has none.
 	                   : sig == SIGBUS ? "SIGBUS (bad address)"
+#endif
 	                   : sig == SIGILL ? "SIGILL (illegal instruction)"
 	                   : sig == SIGFPE ? "SIGFPE (arithmetic fault)"
 	                                   : "signal";
@@ -107,7 +109,10 @@ void installCrashHandler()
 {
 	std::set_terminate(logUncaughtAndAbort);
 	// Hard faults do not go through terminate, and were the least diagnosable failures of all.
-	for (int sig : {SIGSEGV, SIGBUS, SIGILL, SIGFPE})
+#ifdef SIGBUS
+	std::signal(SIGBUS, logFatalSignal);
+#endif
+	for (int sig : {SIGSEGV, SIGILL, SIGFPE})
 	{
 		std::signal(sig, logFatalSignal);
 	}

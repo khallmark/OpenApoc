@@ -244,6 +244,8 @@ if(CITY_RENDERER_JS)
 			set_target_properties(OpenGL::GLES3 PROPERTIES IMPORTED_LOCATION "${ANGLE_GLESv2}")
 			target_include_directories(OpenGL::EGL INTERFACE "${ANGLE_DIR}/include")
 			target_include_directories(OpenGL::GLES3 INTERFACE "${ANGLE_DIR}/include")
+			# Keep windows.h out of EGL's header: it defines "near" and "far" as macros.
+			target_compile_definitions(OpenGL::EGL INTERFACE EGL_NO_PLATFORM_SPECIFIC_TYPES)
 		endif()
 	endif()
 	find_program(CITY_NODE node)
